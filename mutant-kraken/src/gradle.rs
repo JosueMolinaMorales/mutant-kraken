@@ -1,5 +1,6 @@
 use std::{
     fs,
+    io::Read,
     path::PathBuf,
     process::{Child, Command, Stdio},
     time::Duration,
@@ -15,7 +16,7 @@ use crate::{
 pub enum GradleCommand<'a> {
     Assemble,
     Clean,
-    Test(&'a str),
+    Test(Option<&'a str>),
 }
 
 impl<'a> ToString for GradleCommand<'a> {
@@ -36,7 +37,7 @@ pub fn build_project_success(path: &PathBuf) -> Result<bool> {
 }
 
 pub fn project_tests_pass(path: &PathBuf) -> Result<bool> {
-    let res = build_gradle_command(path, GradleCommand::Test("*"))?
+    let res = build_gradle_command(path, GradleCommand::Test(None))?
         .wait()
         .map_err(|e| MutantKrakenError::Error(format!("Failed to run gradle command: {}", e)))?;
     Ok(res.success())
@@ -85,7 +86,7 @@ pub fn run(
         .strip_suffix(".kt")
         .ok_or(MutantKrakenError::ConversionError)?;
 
-    let mut child_process = build_gradle_command(config_path, GradleCommand::Test(filter))?;
+    let mut child_process = build_gradle_command(config_path, GradleCommand::Test(Some(filter)))?;
     tracing::debug!("Running test for mutation: {}", mutated_file_path.display());
     // Will need to keep an eye on this timeout. The reason its here is because of infinite loops that
     // can occur from the mutations.
@@ -109,6 +110,19 @@ pub fn run(
             return Ok(());
         }
     };
+    if !res.success() {
+        // A filter that matches no test makes gradle fail with "No tests found".
+        // That is not a kill, so mark it Failed (see bug 8 for a better handling).
+        let mut stderr = String::new();
+        if let Some(mut e) = child_process.stderr.take() {
+            let _ = e.read_to_string(&mut stderr);
+        }
+        if stderr.contains("No tests found") {
+            tracing::warn!("No tests found for filter `{}`Test", filter);
+            mutation.result = MutationResult::Failed;
+            return Ok(());
+        }
+    }
     if res.success() {
         tracing::info!("Mutant survived for file: {}", mutated_file_path.display());
         mutation.result = MutationResult::Survived;
@@ -117,6 +131,22 @@ pub fn run(
         mutation.result = MutationResult::Killed;
     }
     Ok(())
+}
+
+/// Builds the gradle arguments (without the program) for a command
+fn gradle_args(command: &GradleCommand) -> Vec<String> {
+    let mut args = vec![];
+    if cfg!(windows) {
+        args.append(&mut ["/C".into(), "gradlew.bat".into()].to_vec())
+    }
+    args.push(command.to_string());
+    if let GradleCommand::Test(Some(filter)) = command {
+        args.append(&mut ["--tests".to_string(), format!("{}Test", filter)].to_vec())
+    }
+    if *command != GradleCommand::Clean {
+        args.append(&mut ["--parallel".to_string(), "--quiet".to_string()].to_vec());
+    }
+    args
 }
 
 // Builds the gradle command to be ran
@@ -128,18 +158,7 @@ fn build_gradle_command(config_path: &PathBuf, command: GradleCommand) -> Result
     } else {
         panic!("Unsupported OS");
     };
-    let mut args = vec![];
-    if cfg!(windows) {
-        args.append(&mut ["/C".into(), "gradlew.bat".into()].to_vec())
-    }
-    args.push(command.to_string());
-    // if let GradleCommand::Test(filter) = command {
-    //     args.append(&mut ["--tests".to_string(), format!("{}Test", filter)].to_vec())
-    // }
-    if command != GradleCommand::Clean {
-        args.append(&mut ["--parallel".to_string(), "--quiet".to_string()].to_vec());
-    }
-    cmd.args(args)
+    cmd.args(gradle_args(&command))
         .current_dir(config_path)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -151,6 +170,23 @@ fn build_gradle_command(config_path: &PathBuf, command: GradleCommand) -> Result
 mod test {
     use super::*;
     const KOTLIN_CODE_DIR: &str = "./tests/kotlin-test-projects";
+
+    #[test]
+    fn test_args_include_tests_filter_when_present() {
+        let args = gradle_args(&GradleCommand::Test(Some("Calculator")));
+        let i = args
+            .iter()
+            .position(|a| a == "--tests")
+            .expect("--tests missing");
+        assert_eq!(args[i + 1], "CalculatorTest");
+        assert!(args.contains(&"test".to_string()));
+    }
+
+    #[test]
+    fn test_args_omit_tests_filter_when_absent() {
+        let args = gradle_args(&GradleCommand::Test(None));
+        assert!(!args.contains(&"--tests".to_string()));
+    }
     #[test]
     #[should_panic(expected = "gradlew does not exist at the root of this project")]
     fn test() {
