@@ -599,13 +599,7 @@ impl MutationOperators {
         // Get the when entry list
         let when_entry_list = root_node
             .children(&mut root_node.walk())
-            .filter_map(|node| {
-                if KotlinTypes::new(node.kind()) == Ok(KotlinTypes::WhenEntry) {
-                    Some(node)
-                } else {
-                    None
-                }
-            })
+            .filter(|node| KotlinTypes::new(node.kind()) == Ok(KotlinTypes::WhenEntry))
             .collect::<Vec<Node<'_>>>();
 
         // If the when entry list has more than one entry, remove one of the entries

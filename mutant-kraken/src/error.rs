@@ -100,17 +100,15 @@ mod test {
     #[test]
     fn test_result_conversion_ok() {
         let result: Result<i32> = Ok(42);
-        assert_eq!(result.is_ok(), true);
-        assert_eq!(result.unwrap(), 42);
+        assert!(matches!(result, Ok(42)));
     }
 
     #[test]
     fn test_result_conversion_err() {
         let result: Result<i32> = Err(MutantKrakenError::Error("Something went wrong".to_string()));
-        assert_eq!(result.is_err(), true);
         assert_eq!(
-            result.unwrap_err(),
-            MutantKrakenError::Error("Something went wrong".to_string())
+            result,
+            Err(MutantKrakenError::Error("Something went wrong".to_string()))
         );
     }
 }

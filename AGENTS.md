@@ -45,7 +45,7 @@ Needs a stable Rust toolchain and a JDK (17 or newer; CI uses 17 and 21). The Ko
 
 ```sh
 cargo fmt --all                          # CI fails on any fmt diff
-cargo clippy --workspace --all-targets   # warnings allowed for now, add no new ones
+cargo clippy --workspace --all-targets -- -D warnings   # must be clean, CI fails on any warning
 cargo build --workspace
 cargo test --workspace --lib --bins      # unit tests
 cargo test --workspace --test mutant_kraken   # e2e on the demo fixture, a few minutes
@@ -57,7 +57,7 @@ After `cargo test`, `git status` must be clean. Tests must copy fixtures into a 
 
 ## CI and releases
 
-- `.github/workflows/ci.yml` runs on every PR and on pushes to `main`: fmt, clippy (warning count only), build, unit tests, plus the e2e test on JDK 17 and 21. The e2e job is marked allowed to fail, but it should pass; treat a red e2e as a real failure.
+- `.github/workflows/ci.yml` runs on every PR and on pushes to `main`: fmt, clippy (`-D warnings`), build, unit tests, plus the e2e test on JDK 17 and 21. The e2e job is marked allowed to fail, but it should pass; treat a red e2e as a real failure.
 - `.github/workflows/release.yml` runs on `v*` tags. The tag must match the crate version. It builds 4 targets, makes a GitHub release, updates the Homebrew tap and publishes to crates.io: `mutant-kraken-macros` first, then `mutant-kraken`. It needs the repo secrets `CARGO_REGISTRY_TOKEN` and `HOMEBREW_TAP_TOKEN`.
 - There is no CircleCI anymore.
 

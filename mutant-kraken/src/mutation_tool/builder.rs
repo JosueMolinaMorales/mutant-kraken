@@ -89,7 +89,7 @@ mod tests {
         let mutation_tool = builder.build().unwrap();
 
         // Add assertions based on your specific default values
-        assert_eq!(mutation_tool.enable_mutation_comment, false);
+        assert!(!mutation_tool.enable_mutation_comment);
         assert_eq!(mutation_tool.mutantkraken_config, MutantKrakenConfig::new());
         assert_eq!(
             mutation_tool.mutate_config,
@@ -203,7 +203,7 @@ mod tests {
             .set_mutation_comment(true);
         let mutation_tool = builder.build().unwrap();
 
-        assert_eq!(mutation_tool.enable_mutation_comment, true);
+        assert!(mutation_tool.enable_mutation_comment);
     }
 
     #[test]
@@ -222,7 +222,7 @@ mod tests {
         let mutation_tool = builder.build().unwrap();
 
         // Add assertions based on your specific default values
-        assert_eq!(mutation_tool.enable_mutation_comment, false);
+        assert!(!mutation_tool.enable_mutation_comment);
         assert_eq!(
             mutation_tool.mutantkraken_config,
             MutantKrakenConfig::default()
