@@ -7,7 +7,7 @@ use std::{
 
 use horrorshow::{helper::doctype, html, Raw};
 
-use crate::mutation_tool::{Mutation, MutationResult};
+use crate::mutation_tool::{format_score, mutation_score, Mutation, MutationResult};
 
 fn read_file_content(file_path: &str) -> Result<Vec<String>, std::io::Error> {
     let mut file = File::open(file_path)?;
@@ -45,17 +45,12 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
         .sum();
     let total_survived: usize = file_mutations
         .values()
-        .map(|fm| {
-            fm.iter()
-                .filter(|m| m.result == MutationResult::Survived)
-                .count()
-        })
-        .sum();
-    let overall_score = if (total_killed + total_survived) > 0 {
-        (total_killed as f32 / (total_killed + total_survived) as f32) * 100.0
-    } else {
-        0.0
-    };
+        .flatten()
+        .filter(|m| m.result == MutationResult::Survived)
+        .count();
+    let overall_score = format_score(mutation_score(
+        file_mutations.values().flatten().map(|m| &m.result),
+    ));
 
     // Calculate per-file statistics
     let mut file_stats = Vec::new();
@@ -68,11 +63,9 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
             .iter()
             .filter(|m| m.result == MutationResult::Survived)
             .count();
-        let score = if (killed_count + survived_count) > 0 {
-            (killed_count as f32 / (killed_count + survived_count) as f32) * 100.0
-        } else {
-            0.0
-        };
+        let score_value = mutation_score(fm.iter().map(|m| &m.result));
+        let score = score_value.unwrap_or(0.0);
+        let score_text = format_score(score_value);
         let score_class = if score >= 90.0 {
             "score-excellent"
         } else if score >= 75.0 {
@@ -89,6 +82,7 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
             killed_count,
             survived_count,
             score,
+            score_text,
             score_class,
         ));
     }
@@ -679,14 +673,14 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
                                 div(class="stat-label") { : "Survived"; }
                             }
                             div(class="stat-card") {
-                                div(class="stat-number score") { : format!("{:.1}%", overall_score); }
+                                div(class="stat-number score") { : overall_score.clone(); }
                                 div(class="stat-label") { : "Overall Score"; }
                             }
                         }
 
                         div(class="results-section") {
                             h2(class="section-title") { : "File Results"; }
-                            @for (file_name, total_mutations, killed_count, survived_count, score, score_class) in file_stats.iter() {
+                            @for (file_name, total_mutations, killed_count, survived_count, score, score_text, score_class) in file_stats.iter() {
                                 div(class="file-card clickable", data-file-id=format!("{}", file_name.replace("'", "\\'").replace("/", "_").replace(".", "_").replace(":", "_"))) {
                                     div(class="file-header") {
                                         div(class="file-name") {
@@ -697,7 +691,7 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
                                             div(class="progress-fill", style=format!("width: {}%", score));
                                         }
                                         span(class=format!("score-badge {}", score_class)) {
-                                            : format!("{:.1}% Score", score);
+                                            : format!("{} Score", score_text);
                                         }
                                     }
                                     div(class="file-stats") {
