@@ -14,12 +14,18 @@ pub struct MutantKrakenConfig {
     pub logging: LoggingConfig,
 }
 
+pub const DEFAULT_TEST_TIMEOUT_SECS: u64 = 120;
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(default)]
 pub struct GeneralConfig {
     /// The time in seconds to wait for the mutation tool to finish
     /// before killing the process
     pub timeout: Option<u64>,
+
+    /// Seconds to let one mutant's gradle test run before the whole gradle
+    /// process tree is killed and the mutant is marked Timeout. Default 120.
+    pub test_timeout_secs: u64,
 
     pub operators: Vec<MutationOperators>,
 }
@@ -30,6 +36,7 @@ impl Default for GeneralConfig {
         use MutationOperators::*;
         Self {
             timeout: None,
+            test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
             operators: vec![
                 ArithmeticReplacementOperator,
                 UnaryRemovalOperator,
@@ -166,6 +173,7 @@ mod tests {
     fn test_default_general_config() {
         let default_general = GeneralConfig::default();
         assert_eq!(default_general.timeout, None);
+        assert_eq!(default_general.test_timeout_secs, 120);
         assert_eq!(
             default_general.operators,
             vec![
@@ -255,6 +263,7 @@ mod tests {
         let config = MutantKrakenConfig {
             general: GeneralConfig {
                 timeout: Some(10),
+                test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
                 operators: vec![
                     MutationOperators::UnaryRemovalOperator,
                     MutationOperators::AssignmentReplacementOperator,

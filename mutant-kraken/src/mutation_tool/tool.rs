@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -335,6 +335,7 @@ impl MutationTool {
         let path = Arc::new(self.mutate_config.path.clone());
         let mutation_dir = Arc::new(self.mutation_dir.clone());
         let backup_dir = Arc::new(self.backup_dir.clone());
+        let test_timeout = Duration::from_secs(self.mutantkraken_config.general.test_timeout_secs);
         let thread_pool = rayon::ThreadPoolBuilder::new()
             .num_threads(chunks.len())
             .build()
@@ -387,6 +388,7 @@ impl MutationTool {
                             &mutated_file_path,
                             &original_file_path,
                             mutation,
+                            test_timeout,
                         ) {
                             tracing::error!("An error occurred building and testing: {}", err);
                             mutation.result = MutationResult::BuildFailed;

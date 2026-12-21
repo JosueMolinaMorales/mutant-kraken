@@ -15,6 +15,18 @@ Types of changes
 - **Fixed** for any bug fixes.
 - **Security** in case of vulnerabilities.
 
+## [Unreleased]
+
+### Added
+
+- `general.test_timeout_secs` (default 120): the per-mutant Gradle test timeout.
+
+### Fixed
+
+- A timed-out mutant now kills the whole Gradle process group, not only `gradlew`.
+- Only a real test failure (JUnit XML) marks a mutant `Killed`; other non-zero exits are `Failed`.
+- Gradle output no longer fills the pipe and shows up as a false `Timeout`.
+
 ## [0.1.5] - 2024-07-08
 
 ### Fixed
