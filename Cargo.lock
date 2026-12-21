@@ -402,7 +402,7 @@ dependencies = [
  "csv",
  "horrorshow",
  "indicatif",
- "mutant-kraken-macros 0.1.0",
+ "mutant-kraken-macros",
  "num-traits",
  "predicates",
  "rand",
@@ -418,20 +418,6 @@ dependencies = [
  "tree-sitter-kotlin",
  "uuid",
  "wait-timeout",
-]
-
-[[package]]
-name = "mutant-kraken-macros"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36b51106d9758e1c01dea1a772958b0c54964cfadfaa1fd5919feec5b1cf98ea"
-dependencies = [
- "proc-macro2",
- "quote",
- "serde",
- "serde_json",
- "syn 2.0.68",
- "tree-sitter-kotlin",
 ]
 
 [[package]]

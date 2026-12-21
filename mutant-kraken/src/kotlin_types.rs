@@ -79,7 +79,7 @@ mutant_kraken_macros::generate_kotlin_types_enum!();
 
 #[cfg(test)]
 mod tests {
-    use crate::kotlin_types::NON_NAMED_TYPES;
+    use crate::kotlin_types::{NAMED_TYPES, NON_NAMED_TYPES};
 
     use super::KotlinTypes;
 
@@ -113,5 +113,28 @@ mod tests {
         let non_named_type = NON_NAMED_TYPES[0];
         let res = KotlinTypes::NonNamedType(non_named_type.to_string()).as_str();
         assert!(res == *non_named_type);
+    }
+
+    #[test]
+    fn should_convert_multi_word_type_to_string() {
+        assert_eq!(KotlinTypes::SimpleIdentifier.as_str(), "simple_identifier");
+        assert_eq!(KotlinTypes::RemoveOperator.as_str(), "remove_operator");
+        assert_eq!(KotlinTypes::ERROR.as_str(), "ERROR");
+    }
+
+    #[test]
+    fn should_round_trip_every_named_type() {
+        for name in NAMED_TYPES {
+            let t = KotlinTypes::new(name).unwrap();
+            assert_eq!(t.as_str(), *name);
+        }
+    }
+
+    #[test]
+    fn should_round_trip_every_non_named_type() {
+        for s in NON_NAMED_TYPES {
+            let t = KotlinTypes::new(s).unwrap();
+            assert_eq!(t.as_str(), *s);
+        }
     }
 }
