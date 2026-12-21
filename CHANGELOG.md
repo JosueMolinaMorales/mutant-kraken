@@ -17,17 +17,58 @@ Types of changes
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21 "Trust"
+
+This release makes results correct and repeatable. Many runs from 0.1.x reported wrong
+results; re-run your projects after upgrading.
+
 ### Added
 
+- `mutate --threshold <0-100>` and `general.threshold`: exit with code 2 when the mutation score is below it. Reports are written first; the check is skipped when the score is n/a.
+- `mutate --dry-run`: find and list mutants (count per operator, seed) without running Gradle. Works without a `gradlew`.
+- `mutate --seed <u64>` and `general.seed`: runs with the same seed and code give the same mutants. Without one, a random seed is picked and printed.
+- Stable mutant ids (12 hex chars, from path, byte range, operator and replacement), shown in all outputs.
+- `mutant-kraken-dist/mutation-report.json` in the Stryker mutation-testing-report-schema format (schemaVersion 2). Its `low` threshold follows `--threshold`.
 - `general.test_timeout_secs` (default 120): the per-mutant Gradle test timeout.
 - `general.build_threads` (default `min(4, CPUs / 2)`): how many Gradle builds run in parallel.
+- `ignore.ignore_paths`: path regexes to skip. Test source sets (`src/test`, etc.) are skipped by default.
+- Literal mutations use boundary values (`n+1`, `n-1`, `0`).
+- `AGENTS.md`: how to build, test and contribute.
+- An edge-case Kotlin fixture and e2e test (same-named files, `src/test` helpers, sealed `when`, infinite loop, inline functions).
+
+### Changed
+
+- Gradle no longer runs `clean` before every mutant. The demo run went from about 7 minutes to about 1.
+- Each mutant runs only its matching tests (`--tests <File>Test`).
+- A mutant is `Killed` only when the JUnit XML shows a failing test. Other non-zero exits (OOM, daemon crash, "No tests found") are `Failed`.
+- The mutation score counts timeouts as detected and shows n/a when nothing can be scored.
+- The project copy skips build output and caches, and no longer follows symlinks.
+- Each file is parsed with its own tree-sitter parser instead of one shared behind a lock.
+- CI moved from CircleCI to GitHub Actions; releases run on `v*` tags.
+- `mutant-kraken-macros` is used as a workspace path dependency (0.1.2).
+- Test fixtures use Gradle 8.11.1, Kotlin 2.0.21 and JVM 17, and run on JDK 17 to 23.
+- `assert_cmd` and `predicates` are dev-dependencies only.
 
 ### Fixed
 
-- The project copy skips build output and caches, and no longer recurses through symlinks.
+- The `--tests` filter was computed but never passed to Gradle.
+- Backups were keyed by file name, so same-named files in different folders overwrote each other.
+- An ignored directory name in the project's parent path (for example `/home/me/build/app`) hid every file.
+- Remove mutations inserted the literal text `RemoveOperator` into the code.
+- `config --setup` wrote a template that did not parse; a bad config file is now an error.
+- Unknown or missing tree-sitter nodes no longer panic.
+- Each literal is mutated once, and `f`/`L` suffixes and hex literals are kept.
 - A timed-out mutant now kills the whole Gradle process group, not only `gradlew`.
-- Only a real test failure (JUnit XML) marks a mutant `Killed`; other non-zero exits are `Failed`.
 - Gradle output no longer fills the pipe and shows up as a false `Timeout`.
+- Line numbers in output were off by 9.
+- Mutated files kept LF only and lost the trailing newline; CRLF and the last newline are now kept.
+- A non-`.kt` mutant path was reported as `BuildFailed` instead of a tool error (`Failed`).
+- A panic during a mutant skipped restoring the file; setup panics are now errors.
+- `KotlinTypes::as_str` was wrong for multi-word node names.
+
+### Security
+
+- Removed the CircleCI badge URL that contained a token.
 
 ## [0.1.5] - 2024-07-08
 
