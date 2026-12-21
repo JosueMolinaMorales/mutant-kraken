@@ -1204,7 +1204,10 @@ mod tests {
     fn test_copy_files_keeps_same_named_files_apart() {
         let (id, output_directory) = create_temp_directory("fun a() {}");
         let root = format!("./{}", id);
-        let (a, b) = (format!("{}/a/Utils.kt", root), format!("{}/b/Utils.kt", root));
+        let (a, b) = (
+            format!("{}/a/Utils.kt", root),
+            format!("{}/b/Utils.kt", root),
+        );
         fs::create_dir_all(format!("{}/a", root)).unwrap();
         fs::create_dir_all(format!("{}/b", root)).unwrap();
         fs::write(&a, "package a").unwrap();
