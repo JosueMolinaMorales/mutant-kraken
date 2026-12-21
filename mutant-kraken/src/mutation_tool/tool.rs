@@ -59,6 +59,19 @@ impl DryRunSummary {
     }
 }
 
+/// One `output.csv` row: the `Mutation` columns in their old order, then `killed_by`.
+#[derive(serde::Serialize)]
+struct CsvRow<'a> {
+    id: &'a str,
+    file_name: &'a str,
+    line_number: usize,
+    new_op: &'a str,
+    old_op: &'a str,
+    mutation_type: &'a MutationOperators,
+    result: &'a MutationResult,
+    killed_by: String,
+}
+
 pub struct MutationTool {
     pub mutate_config: MutationCommandConfig,
     pub mutation_operators: Arc<Vec<MutationOperators>>,
@@ -276,7 +289,18 @@ impl MutationTool {
                 MutantKrakenError::Error(format!("Error while creating csv writer: {}", e))
             })?;
         for mutation in mutations {
-            writer.serialize(mutation).map_err(|e| {
+            // The csv crate cannot write a Vec, so `killed_by` is joined with `;` here.
+            let row = CsvRow {
+                id: &mutation.id,
+                file_name: &mutation.file_name,
+                line_number: mutation.line_number,
+                new_op: &mutation.new_op,
+                old_op: &mutation.old_op,
+                mutation_type: &mutation.mutation_type,
+                result: &mutation.result,
+                killed_by: mutation.killed_by.join(";"),
+            };
+            writer.serialize(row).map_err(|e| {
                 MutantKrakenError::Error(format!("Error while serializing mutation: {}", e))
             })?;
         }
@@ -1137,6 +1161,23 @@ mod tests {
             false,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn csv_has_killed_by_as_last_column_joined_with_semicolons() {
+        let root = scratch("csv_killed_by");
+        let out = scratch("csv_killed_by_out");
+        let tool = dry_run_tool(&root, &out, false);
+        let mut killed = mutation_at("val a = 1 + 2", "+", "-", 1);
+        killed.result = MutationResult::Killed;
+        killed.killed_by = vec!["T.a".to_string(), "T.b".to_string()];
+        let survived = mutation_at("val a = 1 + 2", "+", "*", 1);
+        tool.save_results(&vec![killed, survived]).unwrap();
+        let text = fs::read_to_string(out.join("output.csv")).unwrap();
+        let mut lines = text.lines();
+        assert!(lines.next().unwrap().ends_with(",result,killed_by"));
+        assert!(lines.next().unwrap().ends_with(",T.a;T.b"));
+        assert!(lines.next().unwrap().ends_with(','));
     }
 
     #[test]

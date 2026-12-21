@@ -116,6 +116,9 @@ pub fn run(
 
     let failing = failing_tests(&results_dir);
     mutation.result = classify(status.success(), &failing);
+    if mutation.result == MutationResult::Killed {
+        mutation.killed_by = failing.clone();
+    }
     match mutation.result {
         MutationResult::Survived => {
             tracing::info!("Mutant survived for file: {}", mutated_file_path.display())
@@ -478,6 +481,28 @@ mod test {
         assert_eq!(classify(false, &one), MutationResult::Killed);
         // non-zero without a failing test (OOM, daemon crash, no tests found) -> Failed
         assert_eq!(classify(false, &[]), MutationResult::Failed);
+    }
+
+    #[test]
+    fn test_killed_mutant_keeps_failing_test_names() {
+        let failing = failing_tests_in_xml(FAILED_XML);
+        let mut m = Mutation::new(
+            0,
+            1,
+            "-".to_string(),
+            "+".to_string(),
+            1,
+            crate::mutation_tool::MutationOperators::ArithmeticReplacementOperator,
+            "A.kt".to_string(),
+        );
+        m.result = classify(false, &failing);
+        if m.result == MutationResult::Killed {
+            m.killed_by = failing;
+        }
+        assert_eq!(
+            m.killed_by,
+            ["CalculatorTest.subtracts & more", "CalculatorTest.divides"]
+        );
     }
 
     #[test]

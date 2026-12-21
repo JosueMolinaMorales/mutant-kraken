@@ -54,7 +54,7 @@ fn position(source: &str, byte: usize) -> Value {
 }
 
 fn mutant_json(source: &str, m: &Mutation) -> Value {
-    json!({
+    let mut v = json!({
         "id": m.id,
         "mutatorName": m.mutation_type.to_string(),
         "replacement": m.new_op,
@@ -63,7 +63,11 @@ fn mutant_json(source: &str, m: &Mutation) -> Value {
             "end": position(source, m.end_byte),
         },
         "status": status(&m.result),
-    })
+    });
+    if !m.killed_by.is_empty() {
+        v["killedBy"] = json!(m.killed_by);
+    }
+    v
 }
 
 /// Builds the report. `read` returns the original text of a file by the path stored in the
@@ -188,6 +192,24 @@ mod tests {
         for (m, (_, want)) in q.iter().zip(all.iter()) {
             assert_eq!(m["status"], *want);
         }
+    }
+
+    #[test]
+    fn killed_by_is_written_only_when_set() {
+        let mut killed = mutation(0, 1, "-", MutationResult::Killed);
+        killed.killed_by = vec!["CalcTest.adds".to_string(), "CalcTest.subs".to_string()];
+        let survived = mutation(0, 1, "+", MutationResult::Survived);
+        let r = build_report(
+            Path::new("/proj"),
+            &[killed, survived],
+            thresholds(None),
+            |_| Some(SRC.to_string()),
+        );
+        let ms = r["files"]["src/A.kt"]["mutants"].as_array().unwrap();
+        let k = ms.iter().find(|m| m["replacement"] == "-").unwrap();
+        assert_eq!(k["killedBy"], json!(["CalcTest.adds", "CalcTest.subs"]));
+        let s = ms.iter().find(|m| m["replacement"] == "+").unwrap();
+        assert!(s.get("killedBy").is_none());
     }
 
     #[test]
