@@ -550,20 +550,21 @@ impl MutationOperators {
         let file = file.as_slice();
         let val = root_node.utf8_text(file).unwrap();
 
-        // If the value is not a label, return
-        if !val.contains('@')
-            && (!val.starts_with("return")
-                || !val.starts_with("continue")
-                || !val.starts_with("break"))
-        {
-            return;
-        }
-
-        // Remove the label
-        let Some(label_start) = val.find('@') else {
+        // Only `return@x`, `continue@x` and `break@x` carry a label.
+        // `@` anywhere else (a string in the returned value) is not one.
+        let Some(keyword) = ["return", "continue", "break"]
+            .into_iter()
+            .find(|k| val.strip_prefix(k).is_some_and(|r| r.starts_with('@')))
+        else {
             return;
         };
-        let mut_value = val[0..label_start].to_string();
+
+        // Drop `@label` and keep the rest, so `return@x value` becomes `return value`.
+        let after_at = &val[keyword.len() + 1..];
+        let label_len = after_at
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(after_at.len());
+        let mut_value = format!("{}{}", keyword, &after_at[label_len..]);
 
         let mutation = Mutation::new(
             root_node.start_byte(),
@@ -1354,6 +1355,41 @@ mod tests {
             TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 3);
+    }
+
+    fn label_mutants(code: &str) -> Vec<String> {
+        let temp_file = temp_dir().join(format!("label_{}.kt", uuid::Uuid::new_v4()));
+        fs::write(&temp_file, code).unwrap();
+        let tree = get_ast(code);
+        let made = MutationOperators::RemoveLabelOperator.find_mutation(
+            &tree,
+            &temp_file.to_str().unwrap().to_string(),
+            "label.kt",
+            TEST_SEED,
+        );
+        made.into_iter().map(|m| m.new_op).collect()
+    }
+
+    #[test]
+    fn test_label_removal_keeps_return_value() {
+        let code = "fun f(l: List<Int>): Int {\n    l.forEach x@{ if (it > 1) return@x }\n    l.map y@{ return@y it + 1 }\n    return 0\n}\n";
+        let mut got = label_mutants(code);
+        got.sort();
+        assert_eq!(got, vec!["return", "return it + 1"]);
+    }
+
+    #[test]
+    fn test_label_removal_break_and_continue() {
+        let code = "fun f() {\n    outer@ for (i in 1..3) {\n        for (j in 1..3) {\n            if (j == 2) continue@outer\n            if (i == 3) break@outer\n        }\n    }\n}\n";
+        let mut got = label_mutants(code);
+        got.sort();
+        assert_eq!(got, vec!["break", "continue"]);
+    }
+
+    #[test]
+    fn test_label_removal_ignores_at_sign_in_returned_string() {
+        let code = "fun f(): String {\n    return \"a@b\"\n}\n";
+        assert!(label_mutants(code).is_empty());
     }
 
     #[test]
