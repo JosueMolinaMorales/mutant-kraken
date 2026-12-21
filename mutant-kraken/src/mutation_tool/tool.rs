@@ -17,7 +17,7 @@ use crate::cli::MutationCommandConfig;
 use crate::config::MutantKrakenConfig;
 use crate::error::{self, MutantKrakenError, Result};
 use crate::mutation_tool::{
-    mutation::{FileMutations, Mutation, MutationResult},
+    mutation::{format_score, mutation_score, FileMutations, Mutation, MutationResult},
     MutationOperators,
 };
 use crate::{gradle, html_gen};
@@ -276,12 +276,7 @@ impl MutationTool {
             ],
             vec![
                 "Mutation score".to_string(),
-                format!(
-                    "{}%",
-                    (total_killed_mutants as f32
-                        / (total_killed_mutants + total_survived_mutants) as f32)
-                        * 100.0
-                ),
+                format_score(mutation_score(mutations.iter().map(|m| &m.result))),
             ],
         ]
         .table();

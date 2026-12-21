@@ -119,9 +119,53 @@ impl Display for Mutation {
 pub struct FileMutations {
     pub mutations: Vec<Mutation>,
 }
+/// Mutation score in percent: `detected / (detected + survived) * 100`.
+/// `detected` counts Killed and Timeout. BuildFailed, Failed and InProgress
+/// are not scorable. Returns `None` when nothing is scorable.
+pub fn mutation_score<'a>(results: impl IntoIterator<Item = &'a MutationResult>) -> Option<f32> {
+    let (mut detected, mut survived) = (0usize, 0usize);
+    for r in results {
+        match r {
+            MutationResult::Killed | MutationResult::Timeout => detected += 1,
+            MutationResult::Survived => survived += 1,
+            _ => {}
+        }
+    }
+    let scorable = detected + survived;
+    (scorable > 0).then(|| detected as f32 / scorable as f32 * 100.0)
+}
+
+/// Formats a score as `"87.5%"`, or `"n/a"` when there is none.
+pub fn format_score(score: Option<f32>) -> String {
+    score.map_or_else(|| "n/a".to_string(), |s| format!("{s}%"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn score_all_zero_is_none() {
+        assert_eq!(mutation_score(&[]), None);
+        assert_eq!(format_score(None), "n/a");
+        let r = [MutationResult::BuildFailed, MutationResult::Failed];
+        assert_eq!(mutation_score(&r), None);
+    }
+
+    #[test]
+    fn score_only_timeouts_is_100() {
+        let r = [MutationResult::Timeout, MutationResult::Timeout];
+        assert_eq!(mutation_score(&r), Some(100.0));
+    }
+
+    #[test]
+    fn score_mixed() {
+        use MutationResult::*;
+        // detected = 2 killed + 1 timeout, survived = 1, others ignored
+        let r = [Killed, Killed, Timeout, Survived, BuildFailed, Failed];
+        assert_eq!(mutation_score(&r), Some(75.0));
+        assert_eq!(format_score(mutation_score(&r)), "75%");
+    }
 
     #[test]
     fn test_default_mutation_result() {

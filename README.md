@@ -153,6 +153,14 @@ In this step, the tool generates all the mutation files and stores them in the `
 
 In this step, the tool runs the tests for each mutation and stores the results in the `mutant-kraken-dist/results` directory.
 
+### Mutation score
+
+```
+score = (killed + timeout) / (killed + timeout + survived) * 100
+```
+
+Timeouts count as detected, like kills (the Stryker and PIT convention). `BuildFailed`, `Failed` and `InProgress` mutants are left out of the score. If no mutant can be scored, the score prints as `n/a`. The CLI table and the HTML report use the same calculation.
+
 ## Operators
 
 ### Arithmetic Replacement Operator
