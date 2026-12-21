@@ -1,4 +1,4 @@
-![Circle Ci](https://circleci.com/gh/JosueMolinaMorales/mutant-kraken.svg?style=svg&circle-token=d0cc1fa43125de020e6ecba72aca15c607073190)
+[![CI](https://github.com/JosueMolinaMorales/mutant-kraken/actions/workflows/ci.yml/badge.svg)](https://github.com/JosueMolinaMorales/mutant-kraken/actions/workflows/ci.yml)
 
 # Mutant Kraken
 

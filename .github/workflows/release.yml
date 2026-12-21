@@ -1,0 +1,176 @@
+name: Release
+
+# Runs when a version tag such as v0.1.7 is pushed.
+# Secrets the owner must add: CARGO_REGISTRY_TOKEN, HOMEBREW_TAP_TOKEN.
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: x86_64-apple-darwin
+            os: macos-13
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install aarch64 Linux cross toolchain
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }} -p mutant-kraken
+      - name: Create tarball
+        run: |
+          tar -czf "mutant-kraken-${{ matrix.target }}.tar.gz" \
+            -C "target/${{ matrix.target }}/release" mutant-kraken
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutant-kraken-${{ matrix.target }}
+          path: mutant-kraken-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  github-release:
+    name: GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Check tag matches crate version
+        run: |
+          VERSION=$(grep -m1 '^version' mutant-kraken/Cargo.toml | cut -d'"' -f2)
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match mutant-kraken version v$VERSION" >&2
+            exit 1
+          fi
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists"
+          else
+            gh release create "$GITHUB_REF_NAME" --generate-notes dist/*.tar.gz
+          fi
+
+  homebrew:
+    name: Update Homebrew formula
+    needs: github-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Update formula in the tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sha() { sha256sum "dist/mutant-kraken-$1.tar.gz" | cut -d' ' -f1; }
+          AARCH64_MACOS_SHA256=$(sha aarch64-apple-darwin)
+          X86_MACOS_SHA256=$(sha x86_64-apple-darwin)
+          AARCH64_SHA256=$(sha aarch64-unknown-linux-gnu)
+          X86_SHA256=$(sha x86_64-unknown-linux-gnu)
+
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/josuemolinamorales/homebrew-mutant-kraken.git" tap
+          cd tap/Formula
+          if grep -q "version \"$VERSION\"" mutant-kraken.rb; then
+            echo "Version $VERSION already in the formula"
+            exit 0
+          fi
+
+          BASE="https://github.com/JosueMolinaMorales/mutant-kraken/releases/download/v${VERSION}"
+          {
+            echo 'class MutantKraken < Formula'
+            echo '  desc "Mutation Testing tool for Kotlin written in Rust"'
+            echo '  homepage "https://github.com/JosueMolinaMorales/mutant-kraken"'
+            echo "  version \"$VERSION\""
+            echo ''
+            echo '  if OS.mac?'
+            echo '    if Hardware::CPU.arm?'
+            echo "      url \"$BASE/mutant-kraken-aarch64-apple-darwin.tar.gz\""
+            echo "      sha256 \"$AARCH64_MACOS_SHA256\""
+            echo '    elsif Hardware::CPU.intel?'
+            echo "      url \"$BASE/mutant-kraken-x86_64-apple-darwin.tar.gz\""
+            echo "      sha256 \"$X86_MACOS_SHA256\""
+            echo '    end'
+            echo '  elsif OS.linux?'
+            echo '    if Hardware::CPU.arm?'
+            echo "      url \"$BASE/mutant-kraken-aarch64-unknown-linux-gnu.tar.gz\""
+            echo "      sha256 \"$AARCH64_SHA256\""
+            echo '    elsif Hardware::CPU.intel?'
+            echo "      url \"$BASE/mutant-kraken-x86_64-unknown-linux-gnu.tar.gz\""
+            echo "      sha256 \"$X86_SHA256\""
+            echo '    end'
+            echo '  end'
+            echo ''
+            echo '  def install'
+            echo '    bin.install "mutant-kraken"'
+            echo '  end'
+            echo ''
+            echo '  test do'
+            echo '    system "#{bin}/mutant-kraken", "--version"'
+            echo '  end'
+            echo 'end'
+          } > mutant-kraken.rb
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git add mutant-kraken.rb
+          git commit -m "Update mutant-kraken to $VERSION"
+          # Pushes the tap repo's checked-out default branch.
+          git push
+
+  cargo-publish:
+    name: Publish to crates.io
+    needs: github-release
+    runs-on: ubuntu-latest
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Publish mutant-kraken-macros (first, mutant-kraken depends on it)
+        run: |
+          V=$(grep -m1 '^version' mutant-kraken-macros/Cargo.toml | cut -d'"' -f2)
+          if cargo search mutant-kraken-macros | grep -q "^mutant-kraken-macros = \"$V\""; then
+            echo "mutant-kraken-macros $V already on crates.io"
+          else
+            cargo publish -p mutant-kraken-macros
+          fi
+      - name: Publish mutant-kraken
+        run: |
+          V=$(grep -m1 '^version' mutant-kraken/Cargo.toml | cut -d'"' -f2)
+          if cargo search mutant-kraken | grep -q "^mutant-kraken = \"$V\""; then
+            echo "mutant-kraken $V already on crates.io"
+          else
+            cargo publish -p mutant-kraken
+          fi
