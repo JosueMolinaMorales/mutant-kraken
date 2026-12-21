@@ -334,64 +334,39 @@ impl MutationTool {
             .build()
             .map_err(|e| MutantKrakenError::Error(e.to_string()))?;
         let skip_dirs = self.copy_skip_dirs();
-        thread_pool.scope(|s| {
-            for chunck in chunks.iter_mut() {
-                // Create unique temp directory
-                let uuid = uuid::Uuid::new_v4();
-                let mut td =
-                    Path::new(self.output_directory.as_str()).join(format!("temp/{}", uuid));
-                fs::create_dir_all(&td).expect("Failed to create temp directory");
-                // Create directory structure inside temp directory that matches the original project
-                let dir = PathBuf::from(&self.mutate_config.path);
-                let mut config_prefix = PathBuf::new();
-                for c in dir.components() {
-                    if let Component::Normal(dir) = c {
-                        td = td.join(dir);
-                        config_prefix = config_prefix.join(dir);
-                    }
+        // Create every temp project copy before any task starts, so a setup error
+        // returns cleanly instead of panicking inside the pool.
+        let temp_root = Path::new(self.output_directory.as_str()).join("temp");
+        let mut temp_dirs = Vec::with_capacity(chunks.len());
+        for _ in chunks.iter() {
+            match self.create_chunk_temp_dir(&skip_dirs) {
+                Ok(td) => temp_dirs.push(td),
+                Err(err) => {
+                    let _ = fs::remove_dir_all(&temp_root);
+                    return Err(err);
                 }
-                fs::create_dir_all(&td).expect("Failed to create temp directory");
-                create_temp_directory(dir, &td, &skip_dirs)
-                    .expect("Failed to create temp directory");
-                // Run gradle build and tests in parallel
+            }
+        }
+        thread_pool.scope(|s| {
+            for (chunck, td) in chunks.iter_mut().zip(temp_dirs) {
                 let path = path.clone();
                 let mutation_dir = mutation_dir.clone();
                 let backup_dir = backup_dir.clone();
                 let progress_bar = progress_bar.clone();
                 s.spawn(move |_| {
                     chunck.iter_mut().for_each(|mutation| {
-                        let original_file_name = mutation.file_name.clone();
-                        let file_name = Path::new(&original_file_name)
-                            .strip_prefix(path.as_ref())
-                            .expect("Failed to strip prefix");
-                        let original_file_path =
-                            PathBuf::from(format!("{}/{}", td.display(), file_name.display()));
-
                         progress_bar.inc(1);
-                        let mutated_file_path = mutation_dir.join(format!(
-                            "{}_{}",
-                            mutation.id,
-                            Path::new(&file_name)
-                                .file_name()
-                                .expect("Failed to get the filename")
-                                .to_str()
-                                .expect("Failed to convert file name to string")
-                        ));
-
-                        if let Err(err) = gradle::run(
-                            &PathBuf::from(&td),
-                            &mutated_file_path,
-                            &original_file_path,
-                            mutation,
+                        if let Err(err) = run_mutant(
+                            &td,
+                            Path::new(path.as_str()),
+                            &mutation_dir,
+                            &backup_dir,
                             test_timeout,
+                            mutation,
                         ) {
-                            tracing::error!("An error occurred building and testing: {}", err);
-                            mutation.result = MutationResult::BuildFailed;
+                            tracing::error!("Failed to run mutant {}: {}", mutation.id, err);
+                            mutation.result = MutationResult::Failed;
                         }
-                        let backup_path = backup_dir.join(file_name);
-                        // Restore original file
-                        fs::copy(backup_path, &original_file_path)
-                            .expect("Failed to restore original file");
                     });
                 });
             }
@@ -407,6 +382,21 @@ impl MutationTool {
             );
         }
         Ok(chunks.into_iter().flatten().collect())
+    }
+
+    /// Creates a unique temp copy of the project and returns the project root inside it.
+    fn create_chunk_temp_dir(&self, skip_dirs: &[String]) -> Result<PathBuf> {
+        let uuid = uuid::Uuid::new_v4();
+        let mut td = Path::new(self.output_directory.as_str()).join(format!("temp/{}", uuid));
+        // Mirror the original project path inside the temp directory
+        for c in PathBuf::from(&self.mutate_config.path).components() {
+            if let Component::Normal(dir) = c {
+                td = td.join(dir);
+            }
+        }
+        fs::create_dir_all(&td)?;
+        create_temp_directory(PathBuf::from(&self.mutate_config.path), &td, skip_dirs)?;
+        Ok(td)
     }
 
     /// Directory names to leave out of build copies: the configured
@@ -697,6 +687,66 @@ fn create_temp_directory(dir: PathBuf, temp_dir: &Path, extra_skip: &[String]) -
     Ok(())
 }
 
+/// Restores `target` from `backup` when dropped, so the file is put back even if the
+/// code in between returns early or panics (unwinding runs Drop).
+struct RestoreGuard {
+    backup: PathBuf,
+    target: PathBuf,
+}
+
+impl Drop for RestoreGuard {
+    fn drop(&mut self) {
+        // No panic here: a panic in Drop while unwinding aborts the process.
+        if let Err(err) = fs::copy(&self.backup, &self.target) {
+            tracing::error!(
+                "Failed to restore {} from {}: {}",
+                self.target.display(),
+                self.backup.display(),
+                err
+            );
+        }
+    }
+}
+
+/// Runs one mutant in the temp project `td`. The original file is restored on every
+/// exit path, including a panic, by `RestoreGuard`.
+fn run_mutant(
+    td: &Path,
+    project_path: &Path,
+    mutation_dir: &Path,
+    backup_dir: &Path,
+    test_timeout: Duration,
+    mutation: &mut Mutation,
+) -> Result<()> {
+    let file_name = Path::new(&mutation.file_name)
+        .strip_prefix(project_path)
+        .map_err(|e| MutantKrakenError::Error(format!("Failed to strip prefix: {}", e)))?
+        .to_path_buf();
+    let base_name = file_name
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| {
+            MutantKrakenError::Error(format!("Invalid file name: {}", file_name.display()))
+        })?;
+    let original_file_path = td.join(&file_name);
+    let mutated_file_path = mutation_dir.join(format!("{}_{}", mutation.id, base_name));
+    let _restore = RestoreGuard {
+        backup: backup_dir.join(&file_name),
+        target: original_file_path.clone(),
+    };
+    if let Err(err) = gradle::run(
+        &td.to_path_buf(),
+        &mutated_file_path,
+        &original_file_path,
+        mutation,
+        test_timeout,
+    ) {
+        tracing::error!("An error occurred building and testing: {}", err);
+        mutation.result = MutationResult::BuildFailed;
+    }
+    Ok(())
+}
+
 /// Backups mirror the project layout, keyed by path relative to the project root,
 /// so same-named files in different packages do not overwrite each other.
 fn backup_path_for(backup_dir: &Path, project_root: &Path, file: &Path) -> Result<PathBuf> {
@@ -813,6 +863,27 @@ mod tests {
         let d = std::env::temp_dir().join(format!("mk_{}_{}", name, Uuid::new_v4()));
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn restore_guard_restores_file_on_panic() {
+        let dir = std::env::temp_dir().join(format!("mk-guard-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let backup = dir.join("backup.kt");
+        let target = dir.join("target.kt");
+        fs::write(&backup, "original").unwrap();
+        fs::write(&target, "mutated").unwrap();
+        let res = std::panic::catch_unwind(|| {
+            let _g = super::RestoreGuard {
+                backup: backup.clone(),
+                target: target.clone(),
+            };
+            fs::write(&target, "mutated again").unwrap();
+            panic!("boom");
+        });
+        assert!(res.is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "original");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
