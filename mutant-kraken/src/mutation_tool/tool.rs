@@ -785,7 +785,10 @@ mod tests {
             "src/main/kotlin/test/Utils.kt",
             "src/commonMain/kotlin/Utils.kt",
         ] {
-            assert!(!tool.is_file_ignored(Path::new(p)), "{p} should not be ignored");
+            assert!(
+                !tool.is_file_ignored(Path::new(p)),
+                "{p} should not be ignored"
+            );
         }
         remove_directory(id);
     }
