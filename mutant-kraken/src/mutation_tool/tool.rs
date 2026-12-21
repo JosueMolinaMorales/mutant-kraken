@@ -639,17 +639,13 @@ impl MutationTool {
             // Recursively process subdirectories, except ignored ones. Only the
             // names below the project root are checked, never the root's own parents.
             if path.is_dir() {
-                if path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| {
-                        self.mutantkraken_config
-                            .ignore
-                            .ignore_directories
-                            .iter()
-                            .any(|d| d == n)
-                    })
-                {
+                if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    self.mutantkraken_config
+                        .ignore
+                        .ignore_directories
+                        .iter()
+                        .any(|d| d == n)
+                }) {
                     continue;
                 }
                 self.get_files_from_directory(
