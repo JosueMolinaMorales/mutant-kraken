@@ -1,9 +1,29 @@
 {
-    "ignore": {                            
-        "ignore_files": [                   
-            "^.*Test\\.[^.]*$"            
+    "general": {
+        "timeout": null,
+        "operators": [
+            "ArithmeticReplacementOperator",
+            "UnaryRemovalOperator",
+            "LogicalReplacementOperator",
+            "RelationalReplacementOperator",
+            "AssignmentReplacementOperator",
+            "UnaryReplacementOperator",
+            "NotNullAssertionOperator",
+            "ElvisRemoveOperator",
+            "ElvisLiteralChangeOperator",
+            "LiteralChangeOperator",
+            "ExceptionChangeOperator",
+            "WhenRemoveBranchOperator",
+            "RemoveLabelOperator",
+            "FunctionalBinaryReplacementOperator",
+            "FunctionalReplacementOperator"
+        ]
+    },
+    "ignore": {
+        "ignore_files": [
+            "^.*Test\\.[^.]*$"
         ],
-        "ignore_directories": [             
+        "ignore_directories": [
             "dist",
             "build",
             "bin",
@@ -15,13 +35,13 @@
             "(^|/)src/([A-Za-z0-9]*Test|test|testFixtures)/"
         ]
     },
-    "threading": {                         
+    "threading": {
         "max_threads": 30
     },
-    "output": {                            
+    "output": {
         "display_end_table": false
     },
-    "logging": {                            
-        "log_level": "INFO"
+    "logging": {
+        "log_level": "info"
     }
 }

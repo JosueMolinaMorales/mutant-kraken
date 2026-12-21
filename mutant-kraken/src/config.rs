@@ -2,9 +2,10 @@ use std::{fs, io::BufReader, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::mutation_tool::MutationOperators;
+use crate::{error::MutantKrakenError, mutation_tool::MutationOperators};
 
 #[derive(Debug, Serialize, Deserialize, Default, PartialEq, Eq, Clone)]
+#[serde(default)]
 pub struct MutantKrakenConfig {
     pub general: GeneralConfig,
     pub ignore: IgnoreConfig,
@@ -14,17 +15,17 @@ pub struct MutantKrakenConfig {
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(default)]
 pub struct GeneralConfig {
     /// The time in seconds to wait for the mutation tool to finish
     /// before killing the process
     pub timeout: Option<u64>,
 
-    #[serde(default)]
     pub operators: Vec<MutationOperators>,
 }
 
 impl Default for GeneralConfig {
-    /// Set Default timeout of 5 minutes
+    /// No timeout by default, and every operator is enabled.
     fn default() -> Self {
         use MutationOperators::*;
         Self {
@@ -51,16 +52,17 @@ impl Default for GeneralConfig {
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(default)]
 pub struct LoggingConfig {
     pub log_level: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(default)]
 pub struct IgnoreConfig {
     pub ignore_files: Vec<String>,
     pub ignore_directories: Vec<String>,
     /// Regexes matched against the full file path (with `/` separators).
-    #[serde(default = "default_ignore_paths")]
     pub ignore_paths: Vec<String>,
 }
 
@@ -73,11 +75,13 @@ fn default_ignore_paths() -> Vec<String> {
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(default)]
 pub struct ThreadingConfig {
     pub max_threads: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default, PartialEq, Eq, Clone)]
+#[serde(default)]
 pub struct OutputConfig {
     pub display_end_table: bool,
 }
@@ -87,25 +91,28 @@ impl MutantKrakenConfig {
         Self::default()
     }
 
-    pub fn load_config<P: AsRef<Path>>(path: P) -> Self {
-        let mut config = match fs::File::open(path.as_ref().join("mutantkraken.config.json")) {
-            Ok(file) => {
-                let buffer_reader = BufReader::new(file);
-                match serde_json::from_reader(buffer_reader) {
-                    Ok(config) => config,
-                    Err(e) => {
-                        println!("[WARNING] ⚠️  Could not parse config file, view logs for error.");
-                        tracing::warn!(
-                            "Could not parse config file, using default config. Error: {}",
-                            e
-                        );
-                        Self::default()
-                    }
-                }
-            }
-            Err(_) => {
-                println!("[WARNING] ⚠️  Could not find mutantkraken.config.json file in root directory, using default config.");
+    /// A missing file means defaults. A file that exists but cannot be read or
+    /// parsed is an error, so a typo never silently turns into default settings.
+    pub fn load_config<P: AsRef<Path>>(path: P) -> Result<Self, MutantKrakenError> {
+        let file_path = path.as_ref().join("mutantkraken.config.json");
+        let mut config = match fs::File::open(&file_path) {
+            Ok(file) => serde_json::from_reader(BufReader::new(file)).map_err(|e| {
+                MutantKrakenError::Error(format!(
+                    "Could not parse config file {}: {}",
+                    file_path.display(),
+                    e
+                ))
+            })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                println!("[WARNING] ⚠  Could not find mutantkraken.config.json file in root directory, using default config.");
                 Self::default()
+            }
+            Err(e) => {
+                return Err(MutantKrakenError::Error(format!(
+                    "Could not open config file {}: {}",
+                    file_path.display(),
+                    e
+                )))
             }
         };
 
@@ -114,7 +121,7 @@ impl MutantKrakenConfig {
             config.general.operators = GeneralConfig::default().operators;
         }
 
-        config
+        Ok(config)
     }
 }
 
@@ -271,7 +278,7 @@ mod tests {
         file.write_all(config_json.as_bytes())
             .expect("Failed to write to temporary file");
 
-        let config = MutantKrakenConfig::load_config(temp_dir);
+        let config = MutantKrakenConfig::load_config(temp_dir).unwrap();
         assert_eq!(config.general.timeout, Some(10));
         assert_eq!(
             config.general.operators,
@@ -306,29 +313,35 @@ mod tests {
         "#;
 
         writeln!(file, "{}", invalid_json_content).expect("Failed to write to temporary file");
-        let config = MutantKrakenConfig::load_config(temp_dir);
-        // Since the JSON is invalid, it should fall back to default values
-        assert_eq!(config.general.timeout, None);
+        let err = MutantKrakenConfig::load_config(temp_dir).unwrap_err();
+        assert!(err.to_string().contains("Could not parse config file"));
+    }
+
+    #[test]
+    fn test_shipped_template_parses_into_defaults() {
+        let template = include_str!("../assets/config.json");
+        let parsed: MutantKrakenConfig = serde_json::from_str(template).unwrap();
+        assert_eq!(parsed, MutantKrakenConfig::default());
+    }
+
+    #[test]
+    fn test_partial_config_loads() {
+        let dir = temp_dir().join("partial_config");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("mutantkraken.config.json"),
+            r#"{ "threading": { "max_threads": 4 }, "ignore": { "ignore_files": ["x"] } }"#,
+        )
+        .unwrap();
+        let config = MutantKrakenConfig::load_config(&dir).unwrap();
+        assert_eq!(config.threading.max_threads, 4);
+        assert_eq!(config.ignore.ignore_files, vec!["x"]);
         assert_eq!(
-            config.general.operators,
-            vec![
-                ArithmeticReplacementOperator,
-                UnaryRemovalOperator,
-                LogicalReplacementOperator,
-                RelationalReplacementOperator,
-                AssignmentReplacementOperator,
-                UnaryReplacementOperator,
-                NotNullAssertionOperator,
-                ElvisRemoveOperator,
-                ElvisLiteralChangeOperator,
-                LiteralChangeOperator,
-                ExceptionChangeOperator,
-                WhenRemoveBranchOperator,
-                RemoveLabelOperator,
-                FunctionalBinaryReplacementOperator,
-                FunctionalReplacementOperator,
-            ]
+            config.ignore.ignore_directories,
+            IgnoreConfig::default().ignore_directories
         );
+        assert_eq!(config.general, GeneralConfig::default());
+        assert_eq!(config.logging, LoggingConfig::default());
     }
 
     #[test]
@@ -338,7 +351,7 @@ mod tests {
         // Create the temp directory
         fs::create_dir_all(&temp_dir).expect("Failed to create temporary directory");
         // Test loading config from a missing file
-        let config = MutantKrakenConfig::load_config(temp_dir);
+        let config = MutantKrakenConfig::load_config(temp_dir).unwrap();
         // Since the file is missing, it should fall back to default values
         assert_eq!(config.general.timeout, None);
         assert_eq!(

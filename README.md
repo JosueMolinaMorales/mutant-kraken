@@ -301,11 +301,13 @@ Thi allows for configuration of the logging
 
 This expects one of the following values:
 
-- DEBUG
-- INFO
-- WARNING
+- trace
+- debug
+- info
+- warn
+- error
 
-Defaults to `INFO`
+Case does not matter. Defaults to `info`.
 
 ### Example JSON
 
