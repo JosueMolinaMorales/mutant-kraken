@@ -76,6 +76,15 @@ impl Display for MutationOperators {
 }
 
 impl MutationOperators {
+    /// Source text to splice in for a replacement operator. `RemoveOperator` is a
+    /// sentinel meaning "delete the operator", so it becomes the empty string.
+    fn replacement_text(op: &KotlinTypes) -> String {
+        match op {
+            KotlinTypes::RemoveOperator => String::new(),
+            _ => op.to_string(),
+        }
+    }
+
     /// Get the operators that correspond to the mutation operator
     fn get_operators(&self) -> HashSet<KotlinTypes> {
         match self {
@@ -308,7 +317,7 @@ impl MutationOperators {
                 let mutation = Mutation::new(
                     root_node.start_byte(),
                     root_node.end_byte(),
-                    KotlinTypes::RemoveOperator.to_string(),
+                    String::new(),
                     root.as_str(),
                     root_node.start_position().row + 1,
                     self.clone(),
@@ -324,7 +333,7 @@ impl MutationOperators {
                 let mutation = Mutation::new(
                     root_node.start_byte(),
                     end_byte,
-                    KotlinTypes::RemoveOperator.to_string(),
+                    String::new(),
                     root.as_str(),
                     root_node.start_position().row + 1,
                     self.clone(),
@@ -358,7 +367,7 @@ impl MutationOperators {
                         let mutation = Mutation::new(
                             root_node.start_byte(),
                             root_node.end_byte(),
-                            operator.to_string(),
+                            Self::replacement_text(operator),
                             root.as_str(),
                             root_node.start_position().row + 1,
                             self.clone(),
@@ -530,7 +539,7 @@ impl MutationOperators {
         let mutation = Mutation::new(
             node.start_byte(),
             node.end_byte(),
-            KotlinTypes::RemoveOperator.to_string(),
+            String::new(),
             "When Branch".to_string(),
             node.start_position().row + 1,
             self.clone(),
@@ -778,6 +787,87 @@ mod tests {
         parser.parse(text, None).expect("Failed to parse text")
     }
 
+    /// Returns the mutated source for every mutation `op` produces on `code`.
+    fn mutated_sources(op: MutationOperators, code: &str) -> Vec<String> {
+        let tree = get_ast(code);
+        let root = tree.root_node();
+        let mut mutations = Vec::new();
+        op.mutate(root, &mut root.walk(), None, &mut mutations, &"".into());
+        mutations
+            .iter()
+            .map(|m| {
+                let mut bytes = code.as_bytes().to_vec();
+                bytes.splice(m.start_byte..m.end_byte, m.new_op.bytes());
+                String::from_utf8(bytes).unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_remove_mutations_never_insert_sentinel_text() {
+        let cases = [
+            (
+                MutationOperators::UnaryRemovalOperator,
+                KOTLIN_UNARY_REMOVAL_TEST_CODE,
+            ),
+            (
+                MutationOperators::UnaryReplacementOperator,
+                KOTLIN_UNARY_REMOVAL_TEST_CODE,
+            ),
+            (
+                MutationOperators::NotNullAssertionOperator,
+                KOTLIN_TEST_NULL_ASSERTION_CODE,
+            ),
+            (
+                MutationOperators::ElvisRemoveOperator,
+                KOTLIN_ELVIS_TEST_CODE,
+            ),
+            (
+                MutationOperators::WhenRemoveBranchOperator,
+                KOTLIN_WHEN_EXPRESSION_TEST_CODE,
+            ),
+        ];
+        for (op, code) in cases {
+            let out = mutated_sources(op.clone(), code);
+            assert!(!out.is_empty(), "{op} produced no mutations");
+            for src in out {
+                assert!(!src.contains("RemoveOperator"), "{op}: {src}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_unary_minus_and_not_removed_from_source() {
+        let out = mutated_sources(
+            MutationOperators::UnaryRemovalOperator,
+            KOTLIN_UNARY_REMOVAL_TEST_CODE,
+        );
+        assert!(out.iter().any(|s| s.contains("val b = h\n")), "unary minus");
+        assert!(
+            out.iter().any(|s| s.contains("val a = h\n")),
+            "not operator"
+        );
+    }
+
+    #[test]
+    fn test_not_null_assertion_removed_from_source() {
+        let out = mutated_sources(
+            MutationOperators::NotNullAssertionOperator,
+            KOTLIN_TEST_NULL_ASSERTION_CODE,
+        );
+        assert!(out.iter().any(|s| s.contains("val b = a\n")));
+    }
+
+    #[test]
+    fn test_elvis_removed_from_source() {
+        let out = mutated_sources(
+            MutationOperators::ElvisRemoveOperator,
+            KOTLIN_ELVIS_TEST_CODE,
+        );
+        assert_eq!(out.len(), 1);
+        assert!(out[0].contains("val c = a \n"), "{}", out[0]);
+    }
+
     #[test]
     fn test_arthimetic_operator() {
         let tree = get_ast(KOTLIN_TEST_CODE);
@@ -894,7 +984,7 @@ mod tests {
         // Assert that the old operator is not the same as the new operator
         for mutation in mutations_made {
             assert_ne!(mutation.old_op, mutation.new_op);
-            assert_eq!(mutation.new_op, "RemoveOperator".to_string());
+            assert_eq!(mutation.new_op, "");
         }
     }
 
@@ -934,7 +1024,7 @@ mod tests {
         // Assert that the old operator is not the same as the new operator
         for mutation in mutations_made {
             assert_ne!(mutation.old_op, mutation.new_op);
-            assert_eq!(mutation.new_op, "RemoveOperator".to_string());
+            assert_eq!(mutation.new_op, "");
         }
     }
 
