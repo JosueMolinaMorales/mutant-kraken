@@ -262,15 +262,16 @@ impl MutationOperators {
         file_name: &String,
     ) {
         root.children(&mut cursor.clone()).for_each(|node| {
-            let root_type = KotlinTypes::new(node.kind())
-                .expect(format!("Failed to convert to KotlinType: {:?}", node.kind()).as_str());
-            let parent_type = parent
-                .map(|p| KotlinTypes::new(p.kind()).expect("Failed to convert to KotlinType"));
-            mutations_made.append(
-                &mut self
-                    .mutate_operator(&node, &root_type, &parent_type, file_name)
-                    .expect("Failed to mutate an operator"),
-            );
+            // Node kinds the enum does not know are skipped (no mutation), but
+            // their children are still visited.
+            if let Ok(root_type) = KotlinTypes::new(node.kind()) {
+                let parent_type = parent.and_then(|p| KotlinTypes::new(p.kind()).ok());
+                if let Ok(mut found) =
+                    self.mutate_operator(&node, &root_type, &parent_type, file_name)
+                {
+                    mutations_made.append(&mut found);
+                }
+            }
             self.mutate(node, cursor, Some(node), mutations_made, file_name);
         });
     }
@@ -328,7 +329,10 @@ impl MutationOperators {
             MutationOperators::ElvisRemoveOperator => {
                 // If the operator is a Remove elvis operator, we remove the operator and everything after it
                 // Get the end byte of the end of the line
-                let end_byte = root_node.parent().unwrap().end_byte(); // TODO: remove unwrap
+                let Some(parent_node) = root_node.parent() else {
+                    return Ok(mutations_made);
+                };
+                let end_byte = parent_node.end_byte();
 
                 let mutation = Mutation::new(
                     root_node.start_byte(),
@@ -343,7 +347,9 @@ impl MutationOperators {
             }
             MutationOperators::ElvisLiteralChangeOperator
             | MutationOperators::LiteralChangeOperator => {
-                self.mutate_literal(&root_node.parent().unwrap(), &mut mutations_made, file_name)
+                if let Some(parent_node) = root_node.parent() {
+                    self.mutate_literal(&parent_node, &mut mutations_made, file_name)
+                }
             }
             MutationOperators::ExceptionChangeOperator => {
                 self.mutate_exception(root_node, &mut mutations_made, file_name)
@@ -489,7 +495,9 @@ impl MutationOperators {
         }
 
         // Remove the label
-        let label_start = val.find('@').unwrap();
+        let Some(label_start) = val.find('@') else {
+            return;
+        };
         let mut_value = val[0..label_start].to_string();
 
         let mutation = Mutation::new(
@@ -515,9 +523,7 @@ impl MutationOperators {
         let when_entry_list = root_node
             .children(&mut root_node.walk())
             .filter_map(|node| {
-                let kt_node =
-                    KotlinTypes::new(node.kind()).expect("Failed to convert to KotlinType");
-                if kt_node == KotlinTypes::WhenEntry {
+                if KotlinTypes::new(node.kind()) == Ok(KotlinTypes::WhenEntry) {
                     Some(node)
                 } else {
                     None
@@ -556,18 +562,19 @@ impl MutationOperators {
         file_name: &str,
     ) {
         // Get the sibling of the root node
-        let sibling = root_node.next_sibling().unwrap();
-        let sibling_type =
-            KotlinTypes::new(sibling.kind()).expect("Failed to convert to KotlinType");
+        let Some(sibling) = root_node.next_sibling() else {
+            return;
+        };
         // If the sibling is a call expression, i want to grab the simple identifier (its child)
-        if sibling_type != KotlinTypes::CallExpression {
+        if KotlinTypes::new(sibling.kind()) != Ok(KotlinTypes::CallExpression) {
             return;
         }
 
-        let child = sibling.children(&mut sibling.walk()).next().unwrap();
-        let child_type = KotlinTypes::new(child.kind()).expect("Failed to convert to KotlinType");
+        let Some(child) = sibling.children(&mut sibling.walk()).next() else {
+            return;
+        };
         // Check to see if the child is a simple identifier
-        if child_type != KotlinTypes::SimpleIdentifier {
+        if KotlinTypes::new(child.kind()) != Ok(KotlinTypes::SimpleIdentifier) {
             return;
         }
         // Get the value
@@ -610,8 +617,9 @@ impl MutationOperators {
             None => root_node,
         };
 
-        let child_type = KotlinTypes::new(node.kind())
-            .expect(format!("Failed to convert to KotlinType: {:?}", node.kind()).as_str());
+        let Ok(child_type) = KotlinTypes::new(node.kind()) else {
+            return;
+        };
         // Change the literal to a different literal
         let mut val = node.utf8_text(file).unwrap();
         match child_type {
@@ -1353,5 +1361,63 @@ mod tests {
         let mutations_made = MutationOperators::FunctionalReplacementOperator
             .find_mutation(&tree, &"file_name".into());
         assert!(mutations_made.is_empty());
+    }
+
+    const UNUSUAL_KOTLIN_CODE: &str = r#"
+@file:Suppress("UNUSED")
+package demo
+
+@Target(AnnotationTarget.CLASS)
+annotation class Marker(val name: String = "x")
+
+sealed class Shape {
+    data class Circle(val r: Double) : Shape()
+    object Empty : Shape()
+}
+
+@Marker("a")
+fun area(s: Shape, xs: List<Int>?): Double {
+    val total = xs?.map { it * 2 }?.filter { it > 1 }?.sum() ?: 0
+    val msg = "total=${total + 1} name=$total ${if (total > 0) "pos" else "neg"}"
+    println(msg)
+    xs?.forEach lit@{ if (it == 0) return@lit; println(it) }
+    val f: (Int) -> Int = { x -> -x }
+    val check = { a: Int, b: Int -> a >= b && !(a != b) }
+    for (i in 1..3) { if (i == 2) continue else break }
+    if (xs == null) throw IllegalStateException("none")
+    return when (s) {
+        is Shape.Circle -> 3.14 * s.r * s.r
+        Shape.Empty -> 0.0
+    }
+}
+"#;
+
+    #[test]
+    fn test_all_operators_do_not_panic_on_unusual_syntax() {
+        let temp_file = temp_dir().join("unusual_syntax_test.kt");
+        fs::write(&temp_file, UNUSUAL_KOTLIN_CODE).expect("Failed to write temp file");
+        let file_name = temp_file.to_str().unwrap().to_string();
+        let tree = get_ast(UNUSUAL_KOTLIN_CODE);
+        let ops = [
+            MutationOperators::ArithmeticReplacementOperator,
+            MutationOperators::UnaryRemovalOperator,
+            MutationOperators::LogicalReplacementOperator,
+            MutationOperators::RelationalReplacementOperator,
+            MutationOperators::AssignmentReplacementOperator,
+            MutationOperators::UnaryReplacementOperator,
+            MutationOperators::NotNullAssertionOperator,
+            MutationOperators::ElvisRemoveOperator,
+            MutationOperators::ElvisLiteralChangeOperator,
+            MutationOperators::LiteralChangeOperator,
+            MutationOperators::ExceptionChangeOperator,
+            MutationOperators::WhenRemoveBranchOperator,
+            MutationOperators::RemoveLabelOperator,
+            MutationOperators::FunctionalBinaryReplacementOperator,
+            MutationOperators::FunctionalReplacementOperator,
+        ];
+        for op in ops {
+            // Must return normally; the result is not asserted.
+            let _ = op.find_mutation(&tree, &file_name);
+        }
     }
 }
