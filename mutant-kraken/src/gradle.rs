@@ -375,15 +375,35 @@ mod test {
         .unwrap()
     }
 
+    fn copy_dir(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for e in fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let dest = to.join(e.file_name());
+            if e.path().is_dir() {
+                copy_dir(&e.path(), &dest);
+            } else {
+                // fs::copy keeps the permissions, so gradlew stays executable
+                fs::copy(e.path(), dest).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn run_mutations_should_all_pass() {
         let dir = PathBuf::from(KOTLIN_CODE_DIR)
             .join("mutations")
             .read_dir()
             .unwrap();
-        let file_backup = include_str!(
-            "../tests/kotlin-test-projects/kotlin-project/src/main/kotlin/Calculator.kt"
+        // Run in a temp copy so the checked-in fixture stays clean
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("kotlin-project");
+        copy_dir(
+            &PathBuf::from(KOTLIN_CODE_DIR).join("kotlin-project"),
+            &project,
         );
+        let calculator = project.join("src/main/kotlin/Calculator.kt");
+        let file_backup = fs::read_to_string(&calculator).unwrap();
         for entry in dir {
             let entry = entry.unwrap().path();
             let mut mutation = Mutation::new(
@@ -396,23 +416,15 @@ mod test {
                 "file_name".into(),
             );
             run(
-                &PathBuf::from(KOTLIN_CODE_DIR).join("kotlin-project"),
+                &project,
                 &entry,
-                &PathBuf::from(
-                    "./tests/kotlin-test-projects/kotlin-project/src/main/kotlin/Calculator.kt",
-                ),
+                &calculator,
                 &mut mutation,
                 Duration::from_secs(120),
             )
             .unwrap();
             // Reset File
-            fs::write(
-                &PathBuf::from(
-                    "./tests/kotlin-test-projects/kotlin-project/src/main/kotlin/Calculator.kt",
-                ),
-                file_backup,
-            )
-            .unwrap();
+            fs::write(&calculator, &file_backup).unwrap();
             // Get File Name
             let file_name = entry
                 .file_name()
