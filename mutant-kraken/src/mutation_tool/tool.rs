@@ -865,7 +865,7 @@ mod tests {
                 MutationOperators::LogicalReplacementOperator,
             ]
             .iter()
-            .flat_map(|op| op.find_mutation(&tree, &"f.kt".to_string()))
+            .flat_map(|op| op.find_mutation(&tree, &"f.kt".to_string(), "f.kt", 42))
             .map(|m| (m.start_byte, m.end_byte, m.line_number, m.new_op))
             .collect();
             out.sort();
