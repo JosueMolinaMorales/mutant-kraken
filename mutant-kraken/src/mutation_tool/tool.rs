@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -187,6 +187,8 @@ impl MutationTool {
     /// Mutates the project by gathering files, gathering mutations per file, generating mutations per file,
     /// building and testing, reporting results, saving results in csv, and generating an HTML report.
     pub fn mutate(&mut self) -> Result<Option<f32>> {
+        let started_at = SystemTime::now();
+        let timer = Instant::now();
         tracing::info!("Mutation tool started...");
         println!(
             "Seed: {} (rerun with --seed {} to repeat this run)",
@@ -232,20 +234,32 @@ impl MutationTool {
         self.save_results(&mutations)?;
         // Phase 7: Generate HTML Report
         println!("[7/7] 📊 Generating HTML report...");
-        html_gen::build_html_page(
-            &mutations,
-            Path::new(self.output_directory.as_str()),
-            self.seed,
-        );
-        stryker::write_report(
-            Path::new(&self.mutate_config.path),
-            Path::new(self.output_directory.as_str()),
-            &mutations,
-            self.mutate_config
-                .threshold
-                .or(self.mutantkraken_config.general.threshold),
-        )?;
-        Ok(mutation_score(mutations.iter().map(|m| &m.result)))
+        let threshold = self
+            .mutate_config
+            .threshold
+            .or(self.mutantkraken_config.general.threshold);
+        let score = mutation_score(mutations.iter().map(|m| &m.result));
+        let report =
+            stryker::report_for_run(Path::new(&self.mutate_config.path), &mutations, threshold);
+        let output_dir = Path::new(self.output_directory.as_str());
+        let run = html_gen::RunInfo {
+            seed: self.seed,
+            threshold,
+            bands: stryker::thresholds(threshold),
+            started_at,
+            duration: timer.elapsed(),
+            project: html_gen::project_name(&self.mutate_config.path),
+            version: env!("CARGO_PKG_VERSION"),
+            score,
+            command: html_gen::rerun_command(
+                &self.mutate_config.path,
+                self.seed,
+                self.mutate_config.threshold,
+            ),
+        };
+        html_gen::build_html_page(&report, &run, output_dir)?;
+        stryker::write_report(output_dir, &report)?;
+        Ok(score)
     }
 
     /// Store All Mutations into a json filed name mutations.json within mutant-kraken-dist/mutations directory

@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Mutation report · Mutant Kraken</title>
+<style>
+:root{
+  color-scheme: light dark;
+  --bg:#f3f3f1; --sf:#fff; --sf2:#ebebe8; --ink:#161616; --mute:#595959; --line:#e2e2de; --ctl:#c9c9c4;
+  --k:#00836a; --kt:#006a55; --kb:#dff1ec;
+  --s:#d55e00; --st:#a84a00; --sb:#fbe5d3;
+  --g:#8a8a8a; --gt:#5e5e5e; --gb:#e9e9e6;
+  --warn:#e69f00;
+  --add:#e3e3df; --del:#efefec;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0f0f0f; --sf:#171717; --sf2:#212121; --ink:#ececec; --mute:#a3a3a3; --line:#2b2b2b; --ctl:#454545;
+    --k:#35c9a2; --kt:#5fd9b8; --kb:#12302a;
+    --s:#ff8a3d; --st:#ffa266; --sb:#3a2412;
+    --g:#8c8c8c; --gt:#a8a8a8; --gb:#262626;
+    --warn:#e6b422;
+    --add:#2a2a2a; --del:#1d1d1d;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:2px}
+h1,h2,p,ul,dl,dd{margin:0}
+ul{padding:0;list-style:none}
+code,.mono{font-family:var(--mono);font-size:13px}
+.mute{color:var(--mute)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* marks: shape carries the status as well as colour */
+.mk{display:inline-block;width:10px;height:10px;flex:none;vertical-align:-1px}
+.mk-Killed{background:var(--k);border-radius:50%}
+.mk-Survived{background:var(--s);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);width:12px;height:12px}
+.mk-Timeout{border:2px solid var(--k);border-radius:50%}
+.mk-BuildFailed{border:2px solid var(--g)}
+.mk-Failed{background:var(--g)}
+.t-Killed,.t-Timeout{color:var(--kt)} .t-Survived{color:var(--st)} .t-BuildFailed,.t-Failed{color:var(--gt)}
+
+/* top bar */
+.bar{display:flex;align-items:center;gap:16px;height:48px;padding:0 20px;background:var(--sf);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px}
+.brand svg{width:22px;height:22px}
+.bar .grow{flex:1}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 12px;background:var(--sf);border:1px solid var(--ctl);border-radius:6px}
+.btn:hover{background:var(--sf2)}
+.btn-ink{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn-ink:hover{background:var(--ink);opacity:.88}
+
+/* shell */
+.shell{display:grid;grid-template-columns:300px minmax(0,1fr);gap:0;min-height:calc(100vh - 48px)}
+.files{background:var(--sf);border-right:1px solid var(--line);padding:16px 12px 24px}
+.files h2{font-size:14px;font-weight:650;padding:0 8px 8px}
+.files input[type=search]{width:100%;height:32px;margin:0 0 8px;padding:0 10px;background:var(--bg);border:1px solid var(--ctl);border-radius:6px}
+.fl{display:flex;flex-direction:column;gap:2px}
+.fi{display:block;width:100%;text-align:left;padding:8px;border:0;border-radius:6px;background:none}
+.fi:hover{background:var(--sf2)}
+.fi[aria-current=true]{background:var(--sf2)}
+.fi-t{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.fi-n{display:flex;flex-direction:column;min-width:0}
+.fi-n b{font-weight:600;overflow-wrap:anywhere}
+.fi-n small{font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+.fi-sc{font-weight:600}
+.split{display:flex;gap:1px;height:6px;margin:6px 0 4px;background:transparent}
+.split i{display:block;min-width:2px}
+.split .Killed{background:var(--k)} .split .Survived{background:var(--s)} .split .Timeout{background:var(--k);opacity:.55} .split .BuildFailed,.split .Failed{background:var(--g);opacity:.6}
+.fi-c{font-size:13px;color:var(--mute)}
+.files-toggle{display:none}
+
+.main{padding:20px 24px 48px;min-width:0}
+.sum{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px;background:var(--sf);padding:20px 24px;border-radius:8px}
+.sum h1{font-size:20px;font-weight:650;line-height:1.25}
+.facts{margin-top:2px;color:var(--mute);font-size:13px}
+.facts{display:flex;flex-wrap:wrap;gap:0 14px}
+.score{display:flex;align-items:baseline;gap:12px;margin-top:14px}
+.score b{font-size:40px;line-height:1;font-weight:650;letter-spacing:-.02em}
+.score span{color:var(--mute)}
+.track{position:relative;height:8px;margin:14px 0 22px;background:var(--sf2);border-radius:4px}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.track u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);text-decoration:none}
+.track u span{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:2px;font-size:12px;color:var(--mute);white-space:nowrap}
+.verdict{font-size:14px}
+.verdict.bad{color:var(--st)} .verdict.good{color:var(--kt)}
+.rerun{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.rerun code{padding:5px 8px;background:var(--bg);border-radius:6px;overflow-wrap:anywhere}
+.sv h2{font-size:14px;font-weight:650}
+.sv p.lead{font-size:20px;line-height:1.25;font-weight:650;margin-bottom:8px}
+.svl{display:flex;flex-direction:column}
+.svb{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:baseline;width:100%;text-align:left;padding:8px 10px;margin:0 -10px;border:0;border-radius:6px;background:none}
+.svb:hover{background:var(--sf2)}
+.svb .what{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
+.svb .op{color:var(--mute);font-size:13px}
+.svb[aria-current=true]{background:var(--sb)}
+.sv .more{margin-top:8px}
+.nosv{color:var(--kt);font-weight:600}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 0}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;background:var(--sf);border:1px solid var(--ctl);border-radius:6px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip[aria-pressed=true] .mk-Killed,.chip[aria-pressed=true] .mk-Survived,.chip[aria-pressed=true] .mk-Failed{outline:1px solid var(--bg)}
+.chip b{font-weight:650}
+.dist{display:flex;gap:2px;height:10px;margin-top:12px;border-radius:2px;overflow:hidden}
+.dist i{display:block;min-width:3px}
+.dist .Killed{background:var(--k)} .dist .Survived{background:var(--s)} .dist .Timeout{background:var(--k);opacity:.55} .dist .BuildFailed,.dist .Failed{background:var(--g);opacity:.6}
+.note{margin-top:10px;color:var(--mute);font-size:13px}
+details.how{margin-top:10px;font-size:13px}
+details.how summary{cursor:pointer;color:var(--mute);width:max-content}
+details.how dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin-top:8px;max-width:760px}
+details.how dt{font-weight:600;white-space:nowrap}
+
+.src{margin-top:20px;background:var(--sf);border-radius:8px;overflow:hidden}
+.src-h{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 16px}
+.src-h h2{font-size:14px;font-weight:650;overflow-wrap:anywhere;flex:1 1 280px}
+.src-h h2 span{font-weight:400;color:var(--mute)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tools select{height:32px;padding:0 8px;background:var(--sf);border:1px solid var(--ctl);border-radius:6px;max-width:100%}
+.tools .btn kbd{font:inherit;font-size:12px;color:var(--mute)}
+.code{overflow-x:auto;padding-bottom:8px;border-top:1px solid var(--line)}
+.ln{display:grid;grid-template-columns:64px 44px max-content;min-width:100%;line-height:20px;position:relative}
+.ln code{white-space:pre;padding-right:24px}
+.ln .no{text-align:right;padding-right:14px;color:var(--mute);font:12px/20px var(--mono);user-select:none}
+.ln.hs{background:var(--sb)}
+.ln.hs::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--s)}
+.gut{display:flex;align-items:center;gap:6px;height:20px;padding:0 0 0 12px;border:0;background:none;color:var(--mute);font-size:12px}
+.gut:hover{background:var(--sf2)}
+.gut[aria-expanded=true]{background:var(--sf2)}
+.gut span.n{display:inline-flex;align-items:center;gap:3px}
+.tok{background:var(--gb);border-radius:2px}
+.tok.s{background:none;text-decoration:underline wavy var(--s) 1.5px;text-underline-offset:3px}
+.gap{display:block;width:100%;text-align:left;padding:2px 0 2px 64px;border:0;background:var(--sf2);color:var(--mute);font-size:12px;line-height:20px}
+.gap:hover{color:var(--ink)}
+.muts{padding:8px 16px 12px 108px;background:var(--bg);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.mu{padding:8px 0}
+.mu+.mu{border-top:1px solid var(--line)}
+.mu-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.mu-h strong{font-weight:650}
+.mu-h .id{margin-left:auto;padding:2px 6px;border:1px solid var(--ctl);border-radius:4px;background:var(--sf);font:12px var(--mono)}
+.diff{margin:6px 0 4px;font:13px/20px var(--mono);overflow-x:auto}
+.diff div{display:grid;grid-template-columns:20px 1fr;white-space:pre;min-width:max-content}
+.diff div::before{content:attr(data-s);text-align:center;color:var(--mute);user-select:none}
+.diff .d{background:var(--del)} .diff .a{background:var(--add)}
+.diff .d mark{background:none;text-decoration:line-through;color:var(--mute)}
+.diff .a mark{background:none;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.why{font-size:13px;color:var(--mute)}
+.why b{color:var(--ink);font-weight:600}
+.empty{padding:32px 16px;color:var(--mute)}
+.empty button{margin-left:8px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:8px 14px;background:var(--ink);color:var(--bg);border-radius:6px;box-shadow:0 6px 20px rgb(0 0 0/.25);opacity:0;pointer-events:none;transition:opacity .15s}
+.toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+
+@media (max-width:900px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .files{border-right:0;border-bottom:1px solid var(--line);padding:8px 16px}
+  .files h2,.files .fl-wrap{display:none}
+  .files.open .fl-wrap{display:block;padding-top:8px}
+  .files-toggle{display:flex;width:100%;justify-content:space-between;min-height:44px;padding:0;border:0;background:none;font-weight:600}
+  .main{padding:12px 12px 40px}
+  .sum{grid-template-columns:minmax(0,1fr);gap:20px;padding:16px}
+  .bar{padding:0 12px}
+  .bar .btn span.l{display:none}
+  .btn,.chip,.tools select{min-height:44px}
+  .gut{height:28px;min-width:44px}
+  .ln{grid-template-columns:76px 36px max-content;line-height:24px}
+  .ln .no{line-height:24px} .gut{height:24px}
+  .muts{padding:8px 12px 12px 12px}
+  .mu-h .id{margin-left:0}
+  .src-h{padding:12px}
+  .tools{width:100%} .tools>*{flex:1}
+  details.how dl{grid-template-columns:1fr}
+  .svb{padding:12px 10px}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <svg viewBox="0 0 22 22" role="img" aria-label="Mutant Kraken"><rect x="9" y="2" width="4" height="7" fill="currentColor"/><rect x="9" y="13" width="4" height="7" fill="currentColor"/><rect x="2" y="9" width="18" height="4" fill="currentColor"/><rect x="9" y="9" width="4" height="4" fill="var(--s)"/></svg>
+    Mutant Kraken
+  </div>
+  <div class="grow"></div>
+  <button class="btn" id="copyCmd" type="button"><span class="l">Copy rerun command</span><span class="sr">Copy rerun command</span><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.5"/><path d="M9.5 2.5h-7a1 1 0 0 0-1 1v7"/></svg></button>
+</header>
+
+<div class="shell">
+  <nav class="files" id="files" aria-label="Files">
+    <button class="files-toggle" id="filesToggle" type="button" aria-expanded="false" aria-controls="fileWrap"></button>
+    <h2>Files</h2>
+    <div class="fl-wrap" id="fileWrap">
+      <input type="search" id="fileQ" placeholder="Find a file or mutant id" aria-label="Find a file or mutant id">
+      <div class="fl" id="fileList"></div>
+    </div>
+  </nav>
+
+  <main class="main" id="main">
+    <section class="sum" aria-labelledby="t">
+      <div>
+        <h1 id="t"></h1>
+        <p class="facts" id="facts"></p>
+        <p class="score"><b id="scoreN"></b><span id="scoreS"></span></p>
+        <div class="track" id="track" aria-hidden="true"></div>
+        <p class="verdict" id="verdict"></p>
+        <div class="rerun"><code id="cmd"></code></div>
+      </div>
+      <div class="sv" id="sv"></div>
+    </section>
+
+    <div class="chips" id="chips" role="group" aria-label="Filter by status"></div>
+    <div class="dist" id="dist" aria-hidden="true"></div>
+    <p class="note" id="note"></p>
+    <details class="how">
+      <summary>What each status means</summary>
+      <dl id="gloss"></dl>
+    </details>
+
+    <section class="src" aria-labelledby="srcT">
+      <div class="src-h">
+        <h2 id="srcT"></h2>
+        <div class="tools">
+          <label class="sr" for="opSel">Operator</label>
+          <select id="opSel"></select>
+          <button class="btn" id="next" type="button" title="Next survivor (n), previous (p)">Next survivor <kbd>n</kbd></button>
+        </div>
+      </div>
+      <div class="code" id="code" tabindex="-1"></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+(()=>{
+"use strict";
+const D=JSON.parse(document.getElementById("data").textContent);
+const RAW=D.report;
+const $=id=>document.getElementById(id);
+const ST={
+  Killed:{l:"Killed",d:"A test failed on the mutated code. The tests noticed the change."},
+  Survived:{l:"Survived",d:"Every test passed on the mutated code. Nothing noticed the change. Write or tighten a test."},
+  Timeout:{l:"Timeout",d:"The tests ran past the time limit, usually an endless loop. Counted as caught."},
+  BuildFailed:{l:"Build failed",d:"The mutated code did not compile, so no test ran. Not counted in the score."},
+  Failed:{l:"Failed",d:"Gradle stopped without a failing test (crash, out of memory, no tests found). No verdict. Not counted. Check the log."}
+};
+const ORDER=["Killed","Survived","Timeout","BuildFailed","Failed"];
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pct=n=>n==null?"n/a":n.toFixed(1)+"%";
+const STATUS={CompileError:"BuildFailed",RuntimeError:"Failed",Pending:"Failed"};
+const score=c=>{const det=(c.Killed||0)+(c.Timeout||0),den=det+(c.Survived||0);return den?det/den*100:null};
+const count=ms=>{const c={};for(const m of ms)c[m.st]=(c[m.st]||0)+1;return c};
+const short=n=>n.split(".").slice(-2).join(".");
+
+/* ---- model ---- */
+const files=Object.keys(RAW.files).sort().map((p,i)=>{
+  const f=RAW.files[p];f.path=p;
+  const lines=f.source.split("\n");
+  const ms=f.mutants.map(a=>{
+    const s=a.location.start,e=a.location.end,L=lines[s.line-1]||"";
+    // A mutant that spans lines is shown up to the end of its first line.
+    return {id:a.id,line:s.line,c0:s.column,c1:e.line>s.line?L.replace(/\r$/,"").length+1:e.column,op:a.mutatorName.replace(/Operator$/,""),rep:a.replacement||"",st:STATUS[a.status]||a.status,by:a.killedBy||[],f:i}});
+  const by=new Map();
+  for(const m of ms){m.old=(lines[m.line-1]||"").slice(m.c0-1,m.c1-1);(by.get(m.line)||by.set(m.line,[]).get(m.line)).push(m)}
+  for(const a of by.values())a.sort((x,y)=>(y.st==="Survived")-(x.st==="Survived")||x.c0-y.c0||x.id.localeCompare(y.id));
+  const c=count(ms);
+  const dir=f.path.includes("/")?f.path.slice(0,f.path.lastIndexOf("/")+1):"";
+  return {path:f.path,dir,base:f.path.slice(dir.length),lines,ms,by,c,sc:score(c)};
+});
+const all=files.flatMap(f=>f.ms);
+const tot=count(all), totScore=D.run.score;
+const survivors=files.slice().sort((a,b)=>(b.c.Survived||0)-(a.c.Survived||0)||a.path.localeCompare(b.path)).flatMap(f=>f.ms.filter(m=>m.st==="Survived").sort((a,b)=>a.line-b.line||a.c0-b.c0));
+const order=files.map((f,i)=>i).sort((a,b)=>(files[b].c.Survived||0)-(files[a].c.Survived||0)||files[a].path.localeCompare(files[b].path));
+const byId=new Map(all.map(m=>[m.id,m]));
+
+const S={file:order[0]||0,st:new Set(),op:"",q:"",open:new Set(),gaps:new Set(),cur:-1,svShown:5};
+const R=D.run;
+const threshold=R.threshold;
+
+/* ---- summary ---- */
+function drawSummary(){
+  document.title="Mutation report · "+R.project+" · Mutant Kraken";
+  $("t").textContent="Mutation report for "+R.project;
+  const dur=R.durationMs>=60000?Math.floor(R.durationMs/60000)+" min "+Math.round(R.durationMs%60000/1000)+" s":(R.durationMs/1000).toFixed(1)+" s";
+  $("facts").innerHTML=[`${all.length} mutants in ${files.length} ${files.length===1?"file":"files"}`,`seed ${R.seed}`,`${R.startedAt}`,`took ${dur}`,`mutant-kraken ${R.version}`].map(x=>`<span>${esc(String(x))}</span>`).join("");
+  $("scoreN").textContent=pct(totScore);
+  const det=(tot.Killed||0)+(tot.Timeout||0),den=det+(tot.Survived||0);
+  $("scoreS").textContent=den?`${det} of ${den} counted mutants caught`:"No counted mutants";
+  const hi=R.bands.high,lo=R.bands.low,s=totScore==null?0:totScore;
+  const fill=totScore==null?"var(--g)":s>=hi?"var(--k)":s>=lo?"var(--warn)":"var(--s)";
+  let t=`<i style="width:${s}%;background:${fill}"></i>`;
+  const mark=(v,l,c)=>`<u style="left:calc(${v}% - 1px)${c?";background:"+c:""}"><span>${l}</span></u>`;
+  t+=mark(lo,lo)+mark(hi,hi);
+  if(threshold!=null)t+=mark(threshold,"limit "+threshold,"var(--st)");
+  $("track").innerHTML=t;
+  const v=$("verdict");
+  if(threshold==null){v.className="verdict mute";v.textContent=`No threshold set (--threshold). The bar is coloured by the report bands: under ${lo} low, ${hi} and up high.`}
+  else if(totScore!=null&&totScore>=threshold){v.className="verdict good";v.textContent=`Passed. ${pct(totScore)} is at or above the threshold of ${threshold}%.`}
+  else{v.className="verdict bad";v.textContent=`Failed. ${pct(totScore)} is below the threshold of ${threshold}%. The run exits with code 2.`}
+  $("cmd").textContent=R.command;
+}
+
+/* ---- survivors ---- */
+function drawSurvivors(){
+  const el=$("sv"),n=survivors.length;
+  if(!n){el.innerHTML=`<h2>Survivors</h2><p class="lead nosv">No mutant survived.</p><p class="mute">Every counted mutant was caught by a test.</p>`;return}
+  const inFiles=new Set(survivors.map(m=>m.f)).size;
+  let h=`<h2>Survivors</h2><p class="lead">${n} ${n===1?"mutant":"mutants"} survived in ${inFiles} ${inFiles===1?"file":"files"}. No test noticed ${n===1?"it":"them"}.</p><div class="svl">`;
+  survivors.slice(0,S.svShown).forEach((m,i)=>{
+    h+=`<button class="svb" type="button" data-i="${i}" aria-current="${i===S.cur}"><span class="mk mk-Survived" aria-hidden="true"></span><span class="what"><span>${esc(files[m.f].base)}:${m.line}</span><span><code>${esc(m.old)}</code> to <code>${m.rep===""?"nothing (branch removed)":esc(m.rep)}</code></span><span class="op">${esc(m.op)}</span></span></button>`;
+  });
+  h+="</div>";
+  if(n>S.svShown)h+=`<button class="btn more" id="svMore" type="button">Show ${Math.min(50,n-S.svShown)} more of ${n-S.svShown}</button>`;
+  el.innerHTML=h;
+}
+
+/* ---- chips, distribution, notes ---- */
+function drawChips(){
+  const pres=ORDER.filter(s=>tot[s]);
+  $("chips").innerHTML=pres.map(s=>`<button type="button" class="chip" data-s="${s}" aria-pressed="${S.st.has(s)}"><span class="mk mk-${s}" aria-hidden="true"></span>${ST[s].l} <b>${tot[s]}</b></button>`).join("");
+  $("dist").innerHTML=pres.map(s=>`<i class="${s}" style="flex:${tot[s]}" title="${ST[s].l}: ${tot[s]}"></i>`).join("");
+  const nc=(tot.BuildFailed||0)+(tot.Failed||0);
+  $("note").textContent=`Score = (killed + timeout) ÷ (killed + timeout + survived).`+(nc?` ${nc} build failed or failed ${nc===1?"mutant is":"mutants are"} left out.`:"")+` ${all.length} mutants in all.`;
+  $("gloss").innerHTML=ORDER.map(s=>`<dt><span class="mk mk-${s}" aria-hidden="true"></span> ${ST[s].l}</dt><dd>${ST[s].d}</dd>`).join("");
+}
+
+/* ---- files ---- */
+function drawFiles(){
+  const q=S.q.trim().toLowerCase();
+  let h="";
+  for(const i of order){
+    const f=files[i];
+    if(q&&!f.path.toLowerCase().includes(q))continue;
+    const pres=ORDER.filter(s=>f.c[s]);
+    h+=`<button class="fi" type="button" data-f="${i}" aria-current="${i===S.file}"><span class="fi-t"><span class="fi-n">${f.dir?`<small>${esc(f.dir)}</small>`:""}<b>${esc(f.base)}</b></span><span class="fi-sc">${pct(f.sc)}</span></span>`+
+      `<span class="split" aria-hidden="true">${pres.map(s=>`<i class="${s}" style="flex:${f.c[s]}"></i>`).join("")}</span>`+
+      `<span class="fi-c">${pres.map(s=>f.c[s]+" "+ST[s].l.toLowerCase()).join(" · ")||"no mutants"}</span></button>`;
+  }
+  $("fileList").innerHTML=h||`<p class="mute" style="padding:8px">No file matches.</p>`;
+  const f=files[S.file];
+  $("filesToggle").innerHTML=`<span>${esc(f.base)}</span><span class="mute">${files.length} files ▾</span>`;
+}
+
+/* ---- source ---- */
+const matches=m=>(!S.st.size||S.st.has(m.st))&&(!S.op||m.op===S.op);
+function tokLine(f,n,list){
+  const src=f.lines[n-1]||"";
+  const rs=[];
+  for(const m of list){const e=m.c1>m.c0?m.c1:m.c0+1;const r=rs.find(x=>x[0]===m.c0&&x[1]===e);if(r){r[2]=r[2]||m.st==="Survived"}else rs.push([m.c0,e,m.st==="Survived"])}
+  rs.sort((a,b)=>a[0]-b[0]);
+  let out="",pos=0;
+  for(const [a,b,s] of rs){if(a-1<pos)continue;out+=esc(src.slice(pos,a-1))+`<span class="tok${s?" s":""}">${esc(src.slice(a-1,b-1))||" "}</span>`;pos=b-1}
+  return out+esc(src.slice(pos));
+}
+function mutRows(f,n,list){
+  const src=f.lines[n-1]||"";
+  return `<div class="muts" id="M${n}" role="region" aria-label="Mutants on line ${n}">`+list.map(m=>{
+    const a=src.slice(0,m.c0-1),b=src.slice(m.c1-1);
+    const why=m.st==="Killed"?(m.by.length?`<b>Killed by</b> ${m.by.map(x=>`<span title="${esc(x)}">${esc(short(x))}</span>`).join(", ")}`:`A test failed.`)
+      :m.st==="Survived"?`<b>No test failed.</b> ${ST.Survived.d}`:ST[m.st].d;
+    return `<div class="mu" id="m-${m.id}"><div class="mu-h"><span class="mk mk-${m.st}" aria-hidden="true"></span><strong class="t-${m.st}">${ST[m.st].l}</strong><span>${esc(m.op)}</span><button class="id" type="button" data-id="${m.id}" aria-label="Copy mutant id ${m.id}">${m.id}</button></div>`+
+      `<div class="diff" role="group" aria-label="Change"><div class="d" data-s="−"><span>${esc(a)}<mark>${esc(m.old)}</mark>${esc(b)}</span></div><div class="a" data-s="+"><span>${esc(a)}<mark>${esc(m.rep)||" "}</mark>${esc(b)}</span></div></div><p class="why">${why}</p></div>`;
+  }).join("")+`</div>`;
+}
+function drawSource(){
+  const f=files[S.file];
+  $("srcT").innerHTML=`${esc(f.dir)}${esc(f.base)} <span>· ${f.ms.length} mutants · ${pct(f.sc)}</span>`;
+  const el=$("code");
+  const hit=new Set();
+  for(const m of f.ms)if(matches(m))hit.add(m.line);
+  if(!hit.size){el.innerHTML=f.ms.length?`<p class="empty">No mutant here matches the filters.<button class="btn" id="clr" type="button">Clear filters</button></p>`:`<p class="empty">No mutants in this file.</p>`;return}
+  const CTX=3,vis=new Uint8Array(f.lines.length+2);
+  for(const n of hit)for(let k=n-CTX;k<=n+CTX;k++)if(k>=1&&k<=f.lines.length)vis[k]=1;
+  let out="",n=1;
+  while(n<=f.lines.length){
+    if(!vis[n]&&!S.gaps.has(S.file+":"+n)){
+      let e=n;while(e+1<=f.lines.length&&!vis[e+1])e++;
+      if(e-n+1>2){out+=`<button class="gap" type="button" data-from="${n}" data-to="${e}">Show ${e-n+1} lines</button>`;n=e+1;continue}
+    }
+    const list=(f.by.get(n)||[]).filter(matches);
+    const open=list.length&&S.open.has(S.file+":"+n);
+    const sv=list.some(m=>m.st==="Survived");
+    let g="<span></span>";
+    if(list.length){
+      const c=count(list);
+      g=`<button class="gut" type="button" data-n="${n}" aria-expanded="${!!open}" aria-controls="M${n}" aria-label="Line ${n}: ${ORDER.filter(s=>c[s]).map(s=>c[s]+" "+ST[s].l.toLowerCase()).join(", ")}">`+
+        ORDER.filter(s=>c[s]).map(s=>`<span class="n"><span class="mk mk-${s}" aria-hidden="true"></span>${c[s]}</span>`).join("")+`</button>`;
+    }
+    out+=`<div class="ln${sv?" hs":""}" id="L${n}">${g}<span class="no">${n}</span><code>${list.length?tokLine(f,n,list):esc(f.lines[n-1])}</code></div>`;
+    if(open)out+=mutRows(f,n,list);
+    n++;
+  }
+  el.innerHTML=out;
+}
+function drawOps(){
+  const ops=[...new Set(all.map(m=>m.op))].sort();
+  $("opSel").innerHTML=`<option value="">All operators</option>`+ops.map(o=>`<option>${esc(o)}</option>`).join("");
+}
+
+/* ---- actions ---- */
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),1600)}
+function copy(text,msg){
+  const ok=()=>toast(msg);
+  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(text).then(ok,()=>fb());else fb();
+  function fb(){const t=document.createElement("textarea");t.value=text;t.style.position="fixed";t.style.opacity="0";document.body.appendChild(t);t.select();try{document.execCommand("copy");ok()}catch(e){toast("Copy failed. Select the text instead.")}t.remove()}
+}
+function go(m,focus){
+  if(S.st.size&&!S.st.has(m.st)){S.st.clear();drawChips()}
+  if(S.op&&S.op!==m.op){S.op="";$("opSel").value=""}
+  S.file=m.f;S.open.add(m.f+":"+m.line);
+  drawFiles();drawSource();
+  const row=document.getElementById("m-"+m.id)||document.getElementById("L"+m.line);
+  if(row){row.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});if(focus){const b=document.querySelector(`#L${m.line} .gut`);if(b)b.focus({preventScroll:true})}}
+}
+function step(d){
+  if(!survivors.length)return;
+  S.cur=(S.cur+d+survivors.length)%survivors.length;
+  if(S.cur>=S.svShown){S.svShown=S.cur+1}
+  drawSurvivors();go(survivors[S.cur],true);
+}
+
+document.addEventListener("click",e=>{
+  const t=e.target.closest("button");if(!t)return;
+  if(t.id==="copyCmd")copy(R.command,"Copied: "+R.command);
+  else if(t.dataset.id)copy(t.dataset.id,"Copied id "+t.dataset.id);
+  else if(t.classList.contains("svb")){S.cur=+t.dataset.i;drawSurvivors();go(survivors[S.cur],true)}
+  else if(t.id==="svMore"){S.svShown=Math.min(survivors.length,S.svShown+50);drawSurvivors()}
+  else if(t.classList.contains("chip")){const s=t.dataset.s;S.st.has(s)?S.st.delete(s):S.st.add(s);drawChips();drawSource();$("chips").querySelector(`[data-s="${s}"]`).focus()}
+  else if(t.classList.contains("fi")){S.file=+t.dataset.f;drawFiles();drawSource();$("files").classList.remove("open");$("filesToggle").setAttribute("aria-expanded","false");$("srcT").scrollIntoView({block:"start"})}
+  else if(t.classList.contains("gut")){const k=S.file+":"+t.dataset.n;S.open.has(k)?S.open.delete(k):S.open.add(k);const y=t.getBoundingClientRect().top;drawSource();const nb=document.querySelector(`#L${t.dataset.n} .gut`);if(nb){nb.focus({preventScroll:true});scrollBy(0,nb.getBoundingClientRect().top-y)}}
+  else if(t.classList.contains("gap")){S.gaps.add(S.file+":"+t.dataset.from);drawSource()}
+  else if(t.id==="clr"){S.st.clear();S.op="";$("opSel").value="";drawChips();drawSource()}
+  else if(t.id==="next")step(1);
+  else if(t.id==="filesToggle"){const o=$("files").classList.toggle("open");t.setAttribute("aria-expanded",o)}
+});
+$("opSel").addEventListener("change",e=>{S.op=e.target.value;drawSource()});
+$("fileQ").addEventListener("input",e=>{
+  S.q=e.target.value;const id=byId.get(S.q.trim().toLowerCase());
+  if(id){go(id,false);return}
+  drawFiles();
+});
+document.addEventListener("keydown",e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
+  if(e.key==="n")step(1);else if(e.key==="p")step(-1);
+});
+
+drawSummary();drawSurvivors();drawChips();drawFiles();drawOps();drawSource();
+})();
+</script>
+</body>
+</html>

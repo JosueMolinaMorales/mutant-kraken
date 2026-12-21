@@ -167,6 +167,10 @@ In this step, the tool runs the tests for each mutation and stores the results i
 
 All output goes to `mutant-kraken-dist/` in the project: `output.csv`, `report.html` and `mutation-report.json`.
 
+`report.html` is one file that works offline. It shows the score, the survivors, and the source with each mutant under its line. Press `n` and `p` to walk the survivors.
+
+![The report.html page for the demo project](docs/report.png)
+
 `mutation-report.json` follows the Stryker [mutation-testing-report-schema](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema) (schemaVersion 2). Files are keyed by path relative to the project root. View it with Stryker's mutation-testing-elements HTML viewer, or upload it to the Stryker dashboard. Result mapping: `Killed`, `Survived` and `Timeout` stay as they are, `BuildFailed` is `CompileError`, `Failed` is `RuntimeError`, `InProgress` is `Pending`.
 
 ### Mutation score
