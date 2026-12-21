@@ -2,7 +2,6 @@ use std::time::{Duration, Instant};
 use std::{
     collections::HashMap,
     fs,
-    io::BufRead,
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -460,24 +459,7 @@ impl MutationTool {
                 s.spawn(move |_| {
                     // Iterate over each mutation and apply it to the file
                     fm.mutations.iter().for_each(|m| {
-                        let new_op_bytes = m.new_op.as_bytes();
-                        let mut file = file_str.as_bytes().to_vec();
-
-                        // Add the mutation to the vector of bytes
-                        file.splice(m.start_byte..m.end_byte, new_op_bytes.iter().cloned());
-                        // Add comment above mutation about the mutation
-                        let file = file
-                            .lines()
-                            .enumerate()
-                            .map(|(i, line)| {
-                                let mut line = line.expect("Failed to convert line to string");
-                                if i == m.line_number - 1 && self.enable_mutation_comment {
-                                    line = format!("{}\n{}", m, line);
-                                }
-                                line
-                            })
-                            .collect::<Vec<String>>()
-                            .join("\n");
+                        let file = apply_mutation(&file_str, m, self.enable_mutation_comment);
 
                         // Create a file name for the mutated file
                         let mutated_file_name = self.mutation_dir.join(
@@ -761,6 +743,26 @@ fn create_progress_bar(num_mutations: usize) -> Result<Arc<ProgressBar>> {
             .progress_chars("=> "),
     );
     Ok(progress_bar)
+}
+
+/// Returns `src` with `m`'s byte span replaced by its new operator. Every other
+/// byte is kept as is, so CRLF line endings and a missing or present trailing
+/// newline survive. With `comment` set, the mutation comment goes on its own
+/// lines above the line where the mutation starts, using the file's line ending.
+fn apply_mutation(src: &str, m: &Mutation, comment: bool) -> String {
+    let mut out = String::with_capacity(src.len() + m.new_op.len());
+    out.push_str(&src[..m.start_byte]);
+    out.push_str(&m.new_op);
+    out.push_str(&src[m.end_byte..]);
+    if comment {
+        let line_start = src[..m.start_byte].rfind('\n').map_or(0, |i| i + 1);
+        let mut text = format!("{}\n", m);
+        if src.contains("\r\n") {
+            text = text.replace('\n', "\r\n");
+        }
+        out.insert_str(line_start, &text);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1399,5 +1401,55 @@ mod tests {
             vec![MutationOperators::FunctionalReplacementOperator],
         );
         assert_all_mutation_files_were_created(&mut mutator, mutation_test_id, output_directory);
+    }
+
+    fn mutation_at(src: &str, old: &str, new: &str, line: usize) -> Mutation {
+        let start = src.find(old).unwrap();
+        Mutation::new(
+            start,
+            start + old.len(),
+            new.into(),
+            old.into(),
+            line,
+            MutationOperators::ArithmeticReplacementOperator,
+            "f.kt".into(),
+        )
+    }
+
+    #[test]
+    fn apply_mutation_keeps_crlf_and_trailing_newline() {
+        let src = "val a = 1\r\nval b = a + 2\r\n";
+        let m = mutation_at(src, "+", "-", 2);
+        assert_eq!(
+            apply_mutation(src, &m, false),
+            "val a = 1\r\nval b = a - 2\r\n"
+        );
+    }
+
+    #[test]
+    fn apply_mutation_keeps_lf_and_missing_trailing_newline() {
+        let with_nl = "val a = 1\nval b = a + 2\n";
+        let m = mutation_at(with_nl, "+", "-", 2);
+        assert_eq!(
+            apply_mutation(with_nl, &m, false),
+            "val a = 1\nval b = a - 2\n"
+        );
+        let without = "val a = 1\nval b = a + 2";
+        let m = mutation_at(without, "+", "-", 2);
+        assert_eq!(
+            apply_mutation(without, &m, false),
+            "val a = 1\nval b = a - 2"
+        );
+    }
+
+    #[test]
+    fn apply_mutation_comment_goes_above_mutated_line() {
+        let src = "val a = 1\r\nval b = a + 2\r\n";
+        let m = mutation_at(src, "+", "-", 2);
+        let out = apply_mutation(src, &m, true);
+        assert!(out.starts_with("val a = 1\r\n\r\n            /**"));
+        assert!(out.ends_with("*/\r\nval b = a - 2\r\n"));
+        assert!(!out.replace("\r\n", "").contains('\n'));
+        assert!(out.contains("Line number: 2\r\n"));
     }
 }
