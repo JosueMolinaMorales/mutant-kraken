@@ -7,7 +7,7 @@ use crate::error::{MutantKrakenError, Result};
 // TODO: Add more exceptions, and move to a separate file
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Copy, Clone)]
 pub enum KotlinExceptions {
-    ArithmArithmeticException,
+    ArithmeticException,
     NullPointerException,
     IllegalArgumentException,
     IllegalStateException,
@@ -19,7 +19,7 @@ pub enum KotlinExceptions {
 impl fmt::Display for KotlinExceptions {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            KotlinExceptions::ArithmArithmeticException => write!(f, "ArithmeticException"),
+            KotlinExceptions::ArithmeticException => write!(f, "ArithmeticException"),
             KotlinExceptions::NullPointerException => write!(f, "NullPointerException"),
             KotlinExceptions::IllegalArgumentException => write!(f, "IllegalArgumentException"),
             KotlinExceptions::IllegalStateException => write!(f, "IllegalStateException"),
@@ -37,7 +37,7 @@ impl FromStr for KotlinExceptions {
 
     fn from_str(s: &str) -> Result<Self> {
         let res = match s {
-            "ArithmeticException" => KotlinExceptions::ArithmArithmeticException,
+            "ArithmeticException" => KotlinExceptions::ArithmeticException,
             "NullPointerException" => KotlinExceptions::NullPointerException,
             "IllegalArgumentException" => KotlinExceptions::IllegalArgumentException,
             "IllegalStateException" => KotlinExceptions::IllegalStateException,
@@ -53,7 +53,7 @@ impl FromStr for KotlinExceptions {
 impl KotlinExceptions {
     pub fn get_all_exceptions() -> Vec<KotlinExceptions> {
         vec![
-            KotlinExceptions::ArithmArithmeticException,
+            KotlinExceptions::ArithmeticException,
             KotlinExceptions::NullPointerException,
             KotlinExceptions::IllegalArgumentException,
             KotlinExceptions::IllegalStateException,
@@ -80,7 +80,7 @@ mutant_kraken_macros::generate_kotlin_types_enum!();
 mod tests {
     use crate::kotlin_types::{NAMED_TYPES, NON_NAMED_TYPES};
 
-    use super::KotlinTypes;
+    use super::{KotlinExceptions, KotlinTypes};
 
     #[test]
     fn should_successfully_convert_kotlin_types() {
@@ -134,6 +134,27 @@ mod tests {
         for s in NON_NAMED_TYPES {
             let t = KotlinTypes::new(s).unwrap();
             assert_eq!(t.as_str(), *s);
+        }
+    }
+
+    #[test]
+    fn exceptions_print_real_kotlin_exception_names() {
+        // Names from kotlin.* / java.lang.*, which are in scope in any Kotlin file.
+        let real = [
+            "ArithmeticException",
+            "NullPointerException",
+            "IllegalArgumentException",
+            "IllegalStateException",
+            "IndexOutOfBoundsException",
+            "NoSuchElementException",
+            "UnsupportedOperationException",
+        ];
+        let all = KotlinExceptions::get_all_exceptions();
+        assert_eq!(all.len(), real.len());
+        for e in all {
+            let text = e.to_string();
+            assert!(real.contains(&text.as_str()), "{text}");
+            assert_eq!(text.parse::<KotlinExceptions>().unwrap(), e);
         }
     }
 }

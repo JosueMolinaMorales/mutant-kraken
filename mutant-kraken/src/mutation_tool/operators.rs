@@ -650,7 +650,7 @@ impl MutationOperators {
         let val = child.utf8_text(file).unwrap();
         let exception: KotlinExceptions = val
             .parse()
-            .unwrap_or(KotlinExceptions::ArithmArithmeticException);
+            .unwrap_or(KotlinExceptions::ArithmeticException);
 
         // Pick a random exception that is not the same as the original exception
         let mut rng = self.rng_for(file_seed, child.start_byte(), child.end_byte());
