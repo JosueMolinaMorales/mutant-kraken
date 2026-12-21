@@ -13,16 +13,15 @@ pub fn generate_kotlin_types_enum(_input: TokenStream) -> TokenStream {
     const JSON_DATA: &str = tree_sitter_kotlin::NODE_TYPES;
     let json_items: Vec<JsonItem> = serde_json::from_str(JSON_DATA).expect("Failed to parse JSON");
 
-    let mut named_types: Vec<_> = json_items
+    // Snake-case names, as `KotlinTypes::new` accepts them and `as_str` returns them.
+    let mut snake_types: Vec<String> = json_items
         .iter()
         .filter(|item| item.named)
-        .map(|item| snake_to_camel(&item.r#type))
+        .map(|item| item.r#type.clone())
         .collect();
     // Add custom types
-    named_types.push("ERROR".into());
-    named_types.push("Remove".into());
-    named_types.push("RemoveOperator".into());
-    named_types.push("AnyParent".into());
+    snake_types.extend(["ERROR", "remove", "remove_operator", "any_parent"].map(String::from));
+    let named_types: Vec<_> = snake_types.iter().map(|s| snake_to_camel(s)).collect();
 
     let non_named_types: Vec<_> = json_items
         .iter()
@@ -51,7 +50,15 @@ pub fn generate_kotlin_types_enum(_input: TokenStream) -> TokenStream {
         }
     });
 
+    let as_str_match_arms = named_types.iter().zip(&snake_types).map(|(name, snake)| {
+        let variant_name = syn::Ident::new(name, proc_macro2::Span::call_site());
+        quote! {
+            KotlinTypes::#variant_name => #snake.to_string(),
+        }
+    });
+
     let expanded = quote! {
+        pub const NAMED_TYPES: &[&str] = &[#(#snake_types),*];
         pub const NON_NAMED_TYPES: &[&str] = &[#(#non_named_types),*];
         #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum KotlinTypes {
@@ -96,18 +103,10 @@ pub fn generate_kotlin_types_enum(_input: TokenStream) -> TokenStream {
             }
 
             pub fn as_str(&self) -> String {
-                let mut second_upper = 0;
-                let mut x = format!("{}", *self);
-                x.as_bytes().iter().enumerate().for_each(|(i, c)| {
-                    if (*c as char).is_uppercase() && i != 0 {
-                        second_upper = i
-                    }
-                });
-                x = x.to_lowercase();
-                if second_upper != 0 {
-                    x.insert(second_upper, '_');
+                match self {
+                    #(#as_str_match_arms)*
+                    KotlinTypes::NonNamedType(s) => s.to_string(),
                 }
-                x
             }
         }
     };

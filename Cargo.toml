@@ -4,4 +4,4 @@ members = [
     "mutant-kraken-macros"
 ]
 
-resolver = "1"
+resolver = "2"
