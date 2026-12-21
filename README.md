@@ -111,7 +111,7 @@ Mutant-Kraken is a mutation testing tool for Kotlin. It is currently in Beta. Pl
 - `mutant-kraken help` or `mutant-kraken -h`: Prints the help menu.
 - `mutant-kraken mutate [PATH]`: Runs the mutation testing tool on the path provided, or the current directory if no path is provided.
 - `mutant-kraken mutate [PATH] --threshold <0-100>`: Fails the run when the mutation score is below the value. The reports are still written, then the exit code is `2`. If the score is `n/a` (nothing to score), the threshold is skipped and the run does not fail. The config key `general.threshold` does the same; the flag wins over the config.
-- `mutant-kraken mutate [PATH] --dry-run`: Lists the mutants and stops. It finds files, gathers mutants (same `--seed`, same ids as a real run), writes `mutant-kraken-dist/mutations/mutations.json` and the mutant files, then prints the number of files, mutants per operator and the seed. No Gradle, no build, no tests, no backups, no `output.csv`, `report.html` or `mutation-report.json`. It needs no `gradlew`. `--threshold` is skipped (a message says so). Exit code `0`.
+- `mutant-kraken mutate [PATH] --dry-run`: Lists the mutants and stops. It finds files, gathers mutants (same `--seed`, same ids as a real run), writes `mutant-kraken-dist/mutations/mutations.json` and the mutant files, then prints the number of files, mutants per operator and the seed. No Gradle, no build, no tests, no backups, no `output.csv`, `report.html`, `mutation-report.json` or `mutation-report.sarif`. It needs no `gradlew`. `--threshold` is skipped (a message says so). Exit code `0`.
 - `mutant-kraken config`: Displays information about how to setup the config file.
 - `mutant-kraken clean`: Removes the mutant-kraken-dist directory
 
@@ -165,13 +165,25 @@ In this step, the tool runs the tests for each mutation and stores the results i
 
 ### Outputs
 
-All output goes to `mutant-kraken-dist/` in the project: `output.csv`, `report.html` and `mutation-report.json`.
+All output goes to `mutant-kraken-dist/` in the project: `output.csv`, `report.html`, `mutation-report.json` and `mutation-report.sarif`.
 
 `report.html` is one file that works offline. It shows the score, the survivors, and the source with each mutant under its line. Press `n` and `p` to walk the survivors.
 
 ![The report.html page for the demo project](docs/report.png)
 
 `mutation-report.json` follows the Stryker [mutation-testing-report-schema](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema) (schemaVersion 2). Files are keyed by path relative to the project root. View it with Stryker's mutation-testing-elements HTML viewer, or upload it to the Stryker dashboard. Result mapping: `Killed`, `Survived` and `Timeout` stay as they are, `BuildFailed` is `CompileError`, `Failed` is `RuntimeError`, `InProgress` is `Pending`.
+
+`mutation-report.sarif` is a SARIF 2.1.0 log for GitHub code scanning. It has one rule per operator and one warning per surviving mutant (a timed-out mutant is a note). Killed mutants are not listed. Paths are relative to the project root, and each result carries the mutant id as a `partialFingerprints` entry so GitHub matches the same mutant across runs. Upload it from GitHub Actions:
+
+```yaml
+- run: mutant-kraken mutate .
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: mutant-kraken-dist/mutation-report.sarif
+```
+
+The job needs the `security-events: write` permission. Surviving mutants then show up under Security > Code scanning and as annotations on the pull request.
 
 ### Mutation score
 
