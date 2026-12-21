@@ -41,7 +41,7 @@ fn status(result: &MutationResult) -> &'static str {
 
 /// Converts a byte offset into a 1-based `{line, column}`. Lines break at `\n` only, so the
 /// `\r` of a CRLF ending stays at the end of its line. The column counts chars, not bytes.
-fn position(source: &str, byte: usize) -> Value {
+pub(crate) fn position(source: &str, byte: usize) -> Value {
     let mut byte = byte.min(source.len());
     while !source.is_char_boundary(byte) {
         byte -= 1;

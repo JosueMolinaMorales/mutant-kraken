@@ -58,6 +58,11 @@ fn test_tool_runs_correctly() {
     // Assert that the report.html file was created
     let report_path = dir_path.join("report.html");
     assert!(report_path.exists());
+    // Assert that the SARIF report was created and parses
+    let sarif: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir_path.join("mutation-report.sarif")).unwrap())
+            .unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
 }
 
 /// Same seed, same project: mutations.json must be byte-identical across runs, even though

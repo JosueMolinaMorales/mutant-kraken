@@ -20,7 +20,7 @@ use crate::mutation_tool::{
     },
     MutationOperators,
 };
-use crate::{gradle, html_gen, stryker};
+use crate::{gradle, html_gen, sarif, stryker};
 
 use super::MutationToolBuilder;
 
@@ -272,6 +272,7 @@ impl MutationTool {
         };
         html_gen::build_html_page(&report, &run, output_dir)?;
         stryker::write_report(output_dir, &report)?;
+        sarif::write_sarif(output_dir, Path::new(&self.mutate_config.path), &mutations)?;
         Ok(score)
     }
 
