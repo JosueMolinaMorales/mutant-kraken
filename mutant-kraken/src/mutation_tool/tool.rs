@@ -401,7 +401,7 @@ impl MutationTool {
 
     fn copy_files(&self, file_mutations: &HashMap<String, FileMutations>) -> Result<()> {
         // Make Copies of all files
-        for (file_name, _) in file_mutations.iter() {
+        for file_name in file_mutations.keys() {
             let original_file_path = Path::new(file_name).to_path_buf();
             let backup_path = backup_path_for(
                 &self.backup_dir,
@@ -1433,7 +1433,7 @@ mod tests {
                     .unwrap()
                     .as_bytes()
                     .to_vec();
-                let new_op_len = m.new_op.as_bytes().len();
+                let new_op_len = m.new_op.len();
                 let mut_range = m.start_byte..(m.start_byte + new_op_len);
                 // Checks that the mutated file does not have the same contents as the original file
                 // Print out strings

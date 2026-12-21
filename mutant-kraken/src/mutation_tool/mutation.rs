@@ -4,8 +4,9 @@ use cli_table::Table;
 
 use crate::mutation_tool::MutationOperators;
 
-#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, serde::Serialize, PartialEq, Eq)]
 pub enum MutationResult {
+    #[default]
     InProgress,
     Survived,
     Killed,
@@ -24,12 +25,6 @@ impl Display for MutationResult {
             MutationResult::Timeout => write!(f, "Timeout"),
             MutationResult::Failed => write!(f, "Failed"),
         }
-    }
-}
-
-impl Default for MutationResult {
-    fn default() -> Self {
-        Self::InProgress
     }
 }
 
