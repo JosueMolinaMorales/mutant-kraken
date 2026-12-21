@@ -28,6 +28,18 @@ pub struct GeneralConfig {
     pub test_timeout_secs: u64,
 
     pub operators: Vec<MutationOperators>,
+
+    /// How many Gradle builds run in parallel, each in its own copy of the
+    /// project. Separate from `threading.max_threads`, which sizes the rayon
+    /// pool used for parsing and mutating files. Each build is heavy (a JVM
+    /// plus a Gradle daemon), so keep this low. Values below 1 count as 1.
+    pub build_threads: usize,
+}
+
+/// min(4, available_parallelism / 2), at least 1.
+pub fn default_build_threads() -> usize {
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    (cpus / 2).clamp(1, 4)
 }
 
 impl Default for GeneralConfig {
@@ -37,6 +49,7 @@ impl Default for GeneralConfig {
         Self {
             timeout: None,
             test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
+            build_threads: default_build_threads(),
             operators: vec![
                 ArithmeticReplacementOperator,
                 UnaryRemovalOperator,
@@ -197,6 +210,16 @@ mod tests {
     }
 
     #[test]
+    fn test_build_threads_default_and_override() {
+        let n = default_build_threads();
+        assert!((1..=4).contains(&n));
+        assert_eq!(GeneralConfig::default().build_threads, n);
+        let config: MutantKrakenConfig =
+            serde_json::from_str(r#"{ "general": { "build_threads": 2 } }"#).unwrap();
+        assert_eq!(config.general.build_threads, 2);
+    }
+
+    #[test]
     fn test_default_ignore_config() {
         let default_ignore = IgnoreConfig::default();
         assert_eq!(default_ignore.ignore_files.len(), 1);
@@ -264,6 +287,7 @@ mod tests {
             general: GeneralConfig {
                 timeout: Some(10),
                 test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
+                build_threads: 3,
                 operators: vec![
                     MutationOperators::UnaryRemovalOperator,
                     MutationOperators::AssignmentReplacementOperator,

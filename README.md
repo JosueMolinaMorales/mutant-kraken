@@ -245,6 +245,10 @@ How many seconds one mutant's Gradle test run may take before it is stopped. On 
 
 A mutant is `Killed` only if a test failed (a `<failure>` or `<error>` in `build/test-results/test/*.xml`). Any other non-zero Gradle exit (out of memory, a daemon crash, "No tests found") is marked `Failed`.
 
+#### build_threads
+
+How many Gradle builds run at the same time, each in its own copy of the project. Separate from `max_threads`. Each build is heavy (a JVM and a Gradle daemon), so keep it low. Values below 1 count as 1. Default: `min(4, CPUs / 2)`, at least 1.
+
 #### operators
 
 Operators expects a list of the following string:
