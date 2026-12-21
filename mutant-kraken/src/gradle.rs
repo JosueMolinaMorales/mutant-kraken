@@ -59,6 +59,21 @@ pub fn run(
             "gradlew does not exist at the root of this project".into(),
         ));
     }
+    // Validate the file name before running Gradle. A non-.kt path is a tool error, not a
+    // compile failure: the caller maps any Err to BuildFailed, so mark it Failed here instead.
+    let Some(filter) = original_file_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_suffix(".kt"))
+    else {
+        tracing::error!(
+            "Not a .kt file, skipping mutation: {}",
+            original_file_path.display()
+        );
+        mutation.result = MutationResult::Failed;
+        return Ok(());
+    };
+
     // Copy the mutated file to the original file
     // Write the bytes rather than fs::copy: copy can keep the source mtime (clonefile on
     // macOS), and Gradle treats a file with the same size and mtime as unchanged. With no
@@ -77,14 +92,6 @@ pub fn run(
         tracing::info!("Error: {}", String::from_utf8_lossy(&res.stderr));
         return Ok(());
     }
-
-    let filter = original_file_path
-        .file_name()
-        .ok_or(MutantKrakenError::ConversionError)?
-        .to_str()
-        .ok_or(MutantKrakenError::ConversionError)?
-        .strip_suffix(".kt")
-        .ok_or(MutantKrakenError::ConversionError)?;
 
     // Drop results of the previous mutant so only this run's XML is classified.
     let results_dir = test_results_dir(config_path);
@@ -516,5 +523,41 @@ mod test {
             .status
             .success();
         assert!(!alive, "grandchild sleep {} survived the timeout", pid);
+    }
+}
+
+#[cfg(test)]
+mod tool_error_tests {
+    use super::*;
+    use crate::mutation_tool::MutationOperators;
+
+    #[test]
+    fn non_kt_file_is_failed_not_build_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("gradlew"), "").unwrap();
+        let mutated = dir.path().join("mutated.txt");
+        let original = dir.path().join("Calculator.txt");
+        fs::write(&mutated, "x").unwrap();
+        fs::write(&original, "y").unwrap();
+        let mut mutation = Mutation::new(
+            0,
+            1,
+            "+".into(),
+            "-".into(),
+            1,
+            MutationOperators::ArithmeticReplacementOperator,
+            "Calculator.txt".into(),
+        );
+        let res = run(
+            &dir.path().to_path_buf(),
+            &mutated,
+            &original,
+            &mut mutation,
+            Duration::from_secs(1),
+        );
+        assert!(res.is_ok());
+        assert_eq!(mutation.result, MutationResult::Failed);
+        // Rejected before the mutated file was copied over the original.
+        assert_eq!(fs::read_to_string(&original).unwrap(), "y");
     }
 }
