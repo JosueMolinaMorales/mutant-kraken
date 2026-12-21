@@ -22,8 +22,6 @@ use crate::mutation_tool::{
 };
 use crate::{gradle, html_gen, stryker};
 
-use super::MutationToolBuilder;
-
 /// What `--dry-run` found: nothing was built or tested.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DryRunSummary {
@@ -87,12 +85,6 @@ pub struct MutationTool {
     pub seed: u64,
 }
 
-impl Default for MutationTool {
-    fn default() -> Self {
-        MutationToolBuilder::new().build()
-    }
-}
-
 impl MutationTool {
     /// Creates a new instance of the mutation tool with the given configuration.
     ///
@@ -131,12 +123,16 @@ impl MutationTool {
         // If the Backups directory exists, delete it (a dry run leaves backups alone)
         let backup_dir = Path::new(&output_directory).join("backups");
         if !mutate_config.dry_run && backup_dir.exists() {
-            std::fs::remove_dir_all(&backup_dir).expect("Could not delete backup directory");
+            std::fs::remove_dir_all(&backup_dir).map_err(|e| {
+                MutantKrakenError::Error(format!("Could not delete backup directory: {e}"))
+            })?;
         }
         // If the mutations directory exists, delete it
         let mutation_dir = Path::new(&output_directory).join("mutations");
         if mutation_dir.exists() {
-            std::fs::remove_dir_all(&mutation_dir).expect("Could not delete mutations directory");
+            std::fs::remove_dir_all(&mutation_dir).map_err(|e| {
+                MutantKrakenError::Error(format!("Could not delete mutations directory: {e}"))
+            })?;
         }
         if !mutation_dir.exists() {
             fs::create_dir_all(&mutation_dir)?;
@@ -588,26 +584,47 @@ impl MutationTool {
     ) -> Result<()> {
         tracing::info!("Generating mutations per file");
         let start = Instant::now();
+        // Read every source first, so a file that vanished fails the run with a clean error
+        let sources = file_mutations
+            .iter()
+            .map(|(file_name, fm)| {
+                let file_str = fs::read_to_string(file_name).map_err(|e| {
+                    MutantKrakenError::FileReadingError(format!("Could not read {file_name}: {e}"))
+                })?;
+                Ok((file_name, fm, file_str))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        // The first error from a write task; the scope cannot return one itself
+        let first_error: Mutex<Option<MutantKrakenError>> = Mutex::new(None);
         self.thread_pool.scope(|s| {
             // Iterate over each file and generate mutations
-            file_mutations.iter().for_each(|(file_name, fm)| {
-                let file_str = fs::read_to_string(file_name).expect("Failed to read file");
+            for (file_name, fm, file_str) in &sources {
+                let first_error = &first_error;
                 s.spawn(move |_| {
                     // Iterate over each mutation and apply it to the file
-                    fm.mutations.iter().for_each(|m| {
-                        let file = apply_mutation(&file_str, m, self.enable_mutation_comment);
-
-                        // Create a file name for the mutated file
-                        let mutated_file_name = self.mutation_dir.join(
+                    for m in &fm.mutations {
+                        let file = apply_mutation(file_str, m, self.enable_mutation_comment);
+                        let written =
                             self.create_mutated_file_name(file_name, m)
-                                .expect("Failed to create mutated file name"),
-                        );
-                        // Write the mutated file to the output directory
-                        fs::write(mutated_file_name, file).expect("Failed to write mutated file");
-                    });
+                                .and_then(|name| {
+                                    // Write the mutated file to the output directory
+                                    fs::write(self.mutation_dir.join(name), file)
+                                        .map_err(Into::into)
+                                });
+                        if let Err(e) = written {
+                            first_error
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .get_or_insert(e);
+                            return;
+                        }
+                    }
                 });
-            });
+            }
         });
+        if let Some(e) = first_error.into_inner().unwrap_or_else(|p| p.into_inner()) {
+            return Err(e);
+        }
         let end = Instant::now();
         tracing::info!(
             "Generating mutations per file took: {}",
@@ -651,10 +668,26 @@ impl MutationTool {
                 s.spawn(move |_| {
                     // Parse the file content using the parser
                     // Each task owns its parser, so parsing runs in parallel
-                    let ast = new_parser()
-                        .expect("Failed to create parser")
-                        .parse(fs::read_to_string(&file).expect("File Not Found!"), None)
-                        .expect("Parsing file failed");
+                    // A file that cannot be read (for example non-UTF-8) or parsed is
+                    // skipped with a warning, so it does not stop the run.
+                    let source = match fs::read_to_string(&file) {
+                        Ok(source) => source,
+                        Err(e) => {
+                            tracing::warn!("Skipping {file}: could not read as UTF-8 text: {e}");
+                            return;
+                        }
+                    };
+                    let ast = match new_parser() {
+                        Ok(mut parser) => parser.parse(source, None),
+                        Err(e) => {
+                            tracing::warn!("Skipping {file}: could not create parser: {e}");
+                            return;
+                        }
+                    };
+                    let Some(ast) = ast else {
+                        tracing::warn!("Skipping {file}: parsing failed");
+                        return;
+                    };
 
                     // Iterate through mutation operators to find mutations
                     for mut_op in mutation_operators.iter() {
@@ -666,12 +699,12 @@ impl MutationTool {
                         let mutations = mut_op.find_mutation(&ast, file, &rel_path, seed);
 
                         // Update mutation count and file mutations
-                        *mutation_count
-                            .lock()
-                            .expect("Failed to lock mutation_count var") += mutations.len();
+                        // A poisoned lock still holds valid data (only push/add ran under it)
+                        *mutation_count.lock().unwrap_or_else(|p| p.into_inner()) +=
+                            mutations.len();
                         file_mutations
                             .lock()
-                            .expect("Failed to lock file_mutations var")
+                            .unwrap_or_else(|p| p.into_inner())
                             .entry(file.clone())
                             .and_modify(|fm| fm.mutations.extend(mutations.clone()))
                             .or_insert(FileMutations {
@@ -711,20 +744,32 @@ impl MutationTool {
 
     /// Returns true if the file name matches `ignore_files` or the full path
     /// (with `/` separators) matches `ignore_paths`.
-    fn is_file_ignored(&self, path: &Path) -> bool {
+    fn is_file_ignored(&self, path: &Path) -> Result<bool> {
         let ignore = &self.mutantkraken_config.ignore;
-        let matches = |pattern: &String, text: &str| {
+        // The patterns come from the user's config file, so a bad one is an error
+        let matches = |pattern: &String, text: &str| -> Result<bool> {
             Regex::new(pattern)
-                .expect("Failed to convert given regex")
-                .is_match(text)
+                .map(|re| re.is_match(text))
+                .map_err(|e| {
+                    MutantKrakenError::Error(format!("Invalid ignore pattern `{pattern}`: {e}"))
+                })
         };
         let file_name = path
             .file_name()
-            .and_then(|n| n.to_str())
-            .expect("Failed to convert file name to string");
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
         let full_path = path.to_string_lossy().replace('\\', "/");
-        ignore.ignore_files.iter().any(|p| matches(p, file_name))
-            || ignore.ignore_paths.iter().any(|p| matches(p, &full_path))
+        for p in &ignore.ignore_files {
+            if matches(p, &file_name)? {
+                return Ok(true);
+            }
+        }
+        for p in &ignore.ignore_paths {
+            if matches(p, &full_path)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Gets all files from the given directory and adds them to the given vector.
@@ -785,7 +830,7 @@ impl MutationTool {
                 continue;
             }
 
-            if self.is_file_ignored(&path) {
+            if self.is_file_ignored(&path)? {
                 continue;
             }
 
@@ -1207,7 +1252,10 @@ mod tests {
             "lib/src/testFixtures/kotlin/Fixture.kt",
             "src/commonTest/kotlin/Helper.kt",
         ] {
-            assert!(tool.is_file_ignored(Path::new(p)), "{p} should be ignored");
+            assert!(
+                tool.is_file_ignored(Path::new(p)).unwrap(),
+                "{p} should be ignored"
+            );
         }
         for p in [
             "src/main/kotlin/Utils.kt",
@@ -1215,7 +1263,7 @@ mod tests {
             "src/commonMain/kotlin/Utils.kt",
         ] {
             assert!(
-                !tool.is_file_ignored(Path::new(p)),
+                !tool.is_file_ignored(Path::new(p)).unwrap(),
                 "{p} should not be ignored"
             );
         }
@@ -1837,5 +1885,35 @@ mod tests {
         assert!(out.ends_with("*/\r\nval b = a - 2\r\n"));
         assert!(!out.replace("\r\n", "").contains('\n'));
         assert!(out.contains("Line number: 2\r\n"));
+    }
+
+    #[test]
+    fn non_utf8_kt_file_is_skipped_and_the_rest_still_mutates() {
+        let root = scratch("non_utf8");
+        let good = root.join("A.kt");
+        let bad = root.join("Bad.kt");
+        fs::write(&good, "fun f(a: Int, b: Int) = a + b\n").unwrap();
+        fs::write(&bad, [0x66u8, 0x75, 0x6e, 0xff, 0xfe, 0x0a]).unwrap();
+        let out = root.join("mutant-kraken-dist");
+        fs::create_dir_all(&out).unwrap();
+
+        let mut tool = dry_run_tool(&root, &out, true);
+        let mut files = vec![
+            good.to_string_lossy().to_string(),
+            bad.to_string_lossy().to_string(),
+        ];
+        let gathered = tool.gather_mutations_per_file(&mut files).unwrap();
+        assert_eq!(gathered.len(), 1);
+        assert!(gathered.contains_key(&files[0]));
+    }
+
+    #[test]
+    fn invalid_ignore_regex_is_an_error_not_a_panic() {
+        let root = scratch("bad_regex");
+        let out = root.join("mutant-kraken-dist");
+        let mut tool = dry_run_tool(&root, &out, true);
+        tool.mutantkraken_config.ignore.ignore_files = vec!["(".to_string()];
+        let err = tool.is_file_ignored(Path::new("A.kt")).unwrap_err();
+        assert!(err.to_string().contains("Invalid ignore pattern"));
     }
 }
