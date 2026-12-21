@@ -60,6 +60,75 @@ fn test_tool_runs_correctly() {
     assert!(report_path.exists());
 }
 
+/// Edge cases: same-named files, a test helper, a sealed `when`, an infinite loop,
+/// an inline function and a default argument. Uses the fixture's own config
+/// (3 operators, 30 s per-mutant timeout) to stay fast.
+#[test]
+fn test_edge_cases_fixture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("edge-cases");
+    copy_dir(Path::new("tests/kotlin-test-projects/edge-cases"), &project);
+
+    Command::cargo_bin("mutant-kraken")
+        .expect("Could not find mutant-kraken binary")
+        .arg("mutate")
+        .arg(&project)
+        .assert()
+        .success();
+
+    let dist = project.join("mutant-kraken-dist");
+
+    // Rows of output.csv as (file path with `/` separators, result)
+    let mut reader = csv::Reader::from_path(dist.join("output.csv")).unwrap();
+    let rows: Vec<(String, String)> = reader
+        .records()
+        .map(|r| {
+            let r = r.unwrap();
+            (r[1].replace('\\', "/"), r[6].to_string())
+        })
+        .collect();
+    // Results of the mutants in files whose path ends with `suffix`
+    let in_file = |suffix: &str| -> Vec<String> {
+        rows.iter()
+            .filter(|(f, _)| f.ends_with(suffix))
+            .map(|(_, r)| r.clone())
+            .collect()
+    };
+
+    // Both Util.kt files got mutants and their own backup
+    assert!(!in_file("src/main/kotlin/a/Util.kt").is_empty());
+    assert!(!in_file("src/main/kotlin/b/Util.kt").is_empty());
+    assert!(dist.join("backups/src/main/kotlin/a/Util.kt").is_file());
+    assert!(dist.join("backups/src/main/kotlin/b/Util.kt").is_file());
+    assert_eq!(count_files(&dist.join("backups")), 5);
+
+    // Nothing under src/test is mutated, in output.csv or mutations.json
+    assert!(rows.iter().all(|(f, _)| !f.contains("/src/test/")));
+    let mutations: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dist.join("mutations/mutations.json")).unwrap())
+            .unwrap();
+    let files: Vec<String> = mutations
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|k| k.replace('\\', "/"))
+        .collect();
+    assert_eq!(files.len(), 5, "mutated files: {files:?}");
+    assert!(files.iter().all(|f| !f.contains("/src/test/")));
+
+    // The loop mutants hit the per-mutant timeout
+    assert!(in_file("Loops.kt").contains(&"Timeout".to_string()));
+
+    // Removing a `when` branch of the sealed class breaks the build: BuildFailed
+    assert!(in_file("Shapes.kt").contains(&"BuildFailed".to_string()));
+
+    // Inline function and default argument files are mutated
+    assert!(!in_file("Inline.kt").is_empty());
+
+    // No tool errors
+    assert!(rows.iter().all(|(_, r)| r != "Failed"), "rows: {rows:?}");
+}
+
 fn count_files(dir: &Path) -> usize {
     fs::read_dir(dir)
         .unwrap()
