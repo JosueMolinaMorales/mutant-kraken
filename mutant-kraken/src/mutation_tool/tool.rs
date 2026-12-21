@@ -18,7 +18,7 @@ use crate::mutation_tool::{
     mutation::{format_score, mutation_score, FileMutations, Mutation, MutationResult},
     MutationOperators,
 };
-use crate::{gradle, html_gen};
+use crate::{gradle, html_gen, stryker};
 
 use super::MutationToolBuilder;
 
@@ -181,6 +181,14 @@ impl MutationTool {
             Path::new(self.output_directory.as_str()),
             self.seed,
         );
+        stryker::write_report(
+            Path::new(&self.mutate_config.path),
+            Path::new(self.output_directory.as_str()),
+            &mutations,
+            self.mutate_config
+                .threshold
+                .or(self.mutantkraken_config.general.threshold),
+        )?;
         Ok(mutation_score(mutations.iter().map(|m| &m.result)))
     }
 

@@ -162,6 +162,12 @@ In this step, the tool generates all the mutation files and stores them in the `
 
 In this step, the tool runs the tests for each mutation and stores the results in the `mutant-kraken-dist/results` directory.
 
+### Outputs
+
+All output goes to `mutant-kraken-dist/` in the project: `output.csv`, `report.html` and `mutation-report.json`.
+
+`mutation-report.json` follows the Stryker [mutation-testing-report-schema](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema) (schemaVersion 2). Files are keyed by path relative to the project root. View it with Stryker's mutation-testing-elements HTML viewer, or upload it to the Stryker dashboard. Result mapping: `Killed`, `Survived` and `Timeout` stay as they are, `BuildFailed` is `CompileError`, `Failed` is `RuntimeError`, `InProgress` is `Pending`.
+
 ### Mutation score
 
 ```
