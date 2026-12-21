@@ -106,11 +106,7 @@ impl Display for Mutation {
             Old Operator: {},
             New Operator: {}
             */",
-            self.mutation_type,
-            (self.line_number + 9),
-            self.id,
-            self.old_op,
-            self.new_op
+            self.mutation_type, self.line_number, self.id, self.old_op, self.new_op
         )
     }
 }
@@ -228,8 +224,7 @@ mod tests {
             Old Operator: old_op,
             New Operator: new_op
             */",
-            (42 + 9),
-            mutation.id
+            42, mutation.id
         );
 
         assert_eq!(format!("{}", mutation), expected_output);
