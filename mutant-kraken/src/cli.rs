@@ -80,9 +80,9 @@ impl Default for MutationCommandConfig {
     fn default() -> Self {
         Self {
             path: std::env::current_dir()
-                .expect("Could not get the current working directory")
-                .display()
-                .to_string(),
+                .map(|p| p.display().to_string())
+                // A missing working directory is reported later as a bad path
+                .unwrap_or_else(|_| ".".to_string()),
             seed: None,
             threshold: None,
             dry_run: false,
@@ -99,7 +99,8 @@ where
     let (sender, receiver) = std::sync::mpsc::channel();
     // Spawn a thread to run the function
     std::thread::spawn(move || {
-        sender.send(f()).expect("Could not send message");
+        // The receiver is gone after a timeout; the late result is dropped
+        let _ = sender.send(f());
     });
     // Wait for the function to finish or timeout
     match receiver.recv_timeout(timeout) {
@@ -120,20 +121,49 @@ pub fn run_cli() {
 
     match args.command {
         Commands::Mutate(mutate_config) => {
+            // Check the path first: setup_logging would create it as a side effect
+            let project = Path::new(&mutate_config.path);
+            if !project.is_dir() {
+                let msg = if project.exists() {
+                    "Path is not a directory"
+                } else {
+                    "Path does not exist"
+                };
+                Cli::command()
+                    .error(
+                        clap::error::ErrorKind::Io,
+                        format!("{msg}: {}", mutate_config.path),
+                    )
+                    .exit();
+            }
             let config = match MutantKrakenConfig::load_config(mutate_config.path.clone()) {
                 Ok(config) => config,
                 Err(e) => Cli::command()
                     .error(clap::error::ErrorKind::Io, e.to_string())
                     .exit(),
             };
-            _guard = setup_logging(&config.logging.log_level, mutate_config.path.clone());
+            _guard = match setup_logging(&config.logging.log_level, mutate_config.path.clone()) {
+                Ok(guard) => guard,
+                Err(e) => Cli::command()
+                    .error(
+                        clap::error::ErrorKind::Io,
+                        format!("Could not create log directory: {e}"),
+                    )
+                    .exit(),
+            };
             let dry_run = mutate_config.dry_run;
             let threshold = mutate_config.threshold.or(config.general.threshold);
-            let mut tool = mutate_tool_builder
+            let mut tool = match mutate_tool_builder
                 .set_mutate_config(mutate_config)
                 .set_general_config(config)
                 .set_mutation_comment(true)
-                .build();
+                .build()
+            {
+                Ok(tool) => tool,
+                Err(e) => Cli::command()
+                    .error(clap::error::ErrorKind::Io, e.to_string())
+                    .exit(),
+            };
             let res = match tool.mutantkraken_config.general.timeout {
                 Some(timeout) => {
                     run_with_timeout(move || tool.mutate(), Duration::from_secs(timeout))
@@ -173,8 +203,16 @@ pub fn run_cli() {
                 if config_file_path.exists() {
                     println!("Config file already exists");
                 } else {
-                    std::fs::write(config_file_path, include_str!("../assets/config.json"))
-                        .expect("Could not write config file");
+                    if let Err(e) =
+                        std::fs::write(config_file_path, include_str!("../assets/config.json"))
+                    {
+                        Cli::command()
+                            .error(
+                                clap::error::ErrorKind::Io,
+                                format!("Could not write config file: {e}"),
+                            )
+                            .exit();
+                    }
                     println!("Config file created");
                 }
             } else {
@@ -192,13 +230,20 @@ pub fn run_cli() {
             let output_dir = Path::new(config.path.as_str()).join("mutant-kraken-dist");
             if output_dir.exists() {
                 // Delete the output directory
-                std::fs::remove_dir_all(output_dir).expect("Could not delete output directory");
+                if let Err(e) = std::fs::remove_dir_all(output_dir) {
+                    Cli::command()
+                        .error(
+                            clap::error::ErrorKind::Io,
+                            format!("Could not delete output directory: {e}"),
+                        )
+                        .exit();
+                }
             }
         }
     }
 }
 
-fn setup_logging(log_level: &str, dir: String) -> WorkerGuard {
+fn setup_logging(log_level: &str, dir: String) -> std::io::Result<WorkerGuard> {
     let log_level = match log_level.to_lowercase().as_str() {
         "trace" => tracing::Level::TRACE,
         "debug" => tracing::Level::DEBUG,
@@ -211,7 +256,7 @@ fn setup_logging(log_level: &str, dir: String) -> WorkerGuard {
     let log_dir = Path::new(dir.as_str())
         .join("mutant-kraken-dist")
         .join("logs");
-    std::fs::create_dir_all(&log_dir).expect("Could not create log directory");
+    std::fs::create_dir_all(&log_dir)?;
     let file_appender = tracing_appender::rolling::never(log_dir, "mutant-kraken.log");
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
     tracing_subscriber::fmt()
@@ -221,7 +266,7 @@ fn setup_logging(log_level: &str, dir: String) -> WorkerGuard {
         .with_writer(non_blocking)
         .with_thread_ids(true)
         .init();
-    guard
+    Ok(guard)
 }
 
 #[cfg(test)]

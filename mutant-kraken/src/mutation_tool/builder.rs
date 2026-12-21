@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::{cli::MutationCommandConfig, config::MutantKrakenConfig};
 
 use super::MutationTool;
+use crate::error::Result;
 
 pub struct MutationToolBuilder {
     mutate_config: Option<MutationCommandConfig>,
@@ -44,7 +45,8 @@ impl MutationToolBuilder {
         self
     }
 
-    pub fn build(self) -> MutationTool {
+    /// Builds the tool. Fails when the path is missing or not a directory.
+    pub fn build(self) -> Result<MutationTool> {
         let mutate_config = self.mutate_config.unwrap_or_default();
         let mutantkraken_config = self.mutantkraken_config.unwrap_or_default();
 
@@ -60,7 +62,6 @@ impl MutationToolBuilder {
             mutantkraken_config.general.operators.clone(),
             self.enable_mutation_comment,
         )
-        .unwrap()
     }
 }
 #[cfg(test)]
@@ -85,7 +86,7 @@ mod tests {
             threshold: None,
             dry_run: false,
         });
-        let mutation_tool = builder.build();
+        let mutation_tool = builder.build().unwrap();
 
         // Add assertions based on your specific default values
         assert_eq!(mutation_tool.enable_mutation_comment, false);
@@ -149,7 +150,7 @@ mod tests {
                 dry_run: false,
             })
             .set_general_config(general_config.clone());
-        let mutation_tool = builder.build();
+        let mutation_tool = builder.build().unwrap();
 
         assert_eq!(mutation_tool.mutantkraken_config.general.timeout, Some(10));
         assert_eq!(
@@ -176,7 +177,7 @@ mod tests {
         };
 
         let builder = MutationToolBuilder::new().set_mutate_config(mutate_config.clone());
-        let mutation_tool = builder.build();
+        let mutation_tool = builder.build().unwrap();
 
         // Add assertions based on your specific mutate_config fields
         assert_eq!(mutation_tool.mutate_config, mutate_config);
@@ -200,7 +201,7 @@ mod tests {
                 dry_run: false,
             })
             .set_mutation_comment(true);
-        let mutation_tool = builder.build();
+        let mutation_tool = builder.build().unwrap();
 
         assert_eq!(mutation_tool.enable_mutation_comment, true);
     }
@@ -218,7 +219,7 @@ mod tests {
             threshold: None,
             dry_run: false,
         });
-        let mutation_tool = builder.build();
+        let mutation_tool = builder.build().unwrap();
 
         // Add assertions based on your specific default values
         assert_eq!(mutation_tool.enable_mutation_comment, false);
@@ -255,5 +256,19 @@ mod tests {
                 FunctionalReplacementOperator
             ]
         );
+    }
+
+    #[test]
+    fn bad_path_is_an_error_not_a_panic() {
+        let missing = temp_dir().join("mk_builder_no_such_dir_8f3a");
+        let res = MutationToolBuilder::new()
+            .set_mutate_config(MutationCommandConfig {
+                path: missing.to_str().unwrap().to_string(),
+                seed: None,
+                threshold: None,
+                dry_run: false,
+            })
+            .build();
+        assert!(res.is_err());
     }
 }

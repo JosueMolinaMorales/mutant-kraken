@@ -464,9 +464,13 @@ impl MutationOperators {
 
         // Need to make sure the current node is either "any", "all", "none", "forEach", "map", or "filter"
         // If it is, then we need to change it to the other one
-        let file = fs::read(file_name).expect("Failed to read file");
+        let Some(file) = read_source(file_name) else {
+            return;
+        };
         let file = file.as_slice();
-        let val = root_node.utf8_text(file).unwrap();
+        let Ok(val) = root_node.utf8_text(file) else {
+            return;
+        };
 
         if !predicates.contains(&val) && !transform.contains(&val) {
             return;
@@ -475,17 +479,15 @@ impl MutationOperators {
         // Pick a random method that is not the same as the original method
         let mut rng = self.rng_for(file_seed, root_node.start_byte(), root_node.end_byte());
         let mut mut_val = val;
-        let type_val = if predicates.contains(&val) {
-            "predicate"
+        let choices = if predicates.contains(&val) {
+            &predicates
         } else {
-            "transform"
+            &transform
         };
         while mut_val == val {
-            mut_val = match type_val {
-                "predicate" => predicates.choose(&mut rng).unwrap(),
-                "transform" => transform.choose(&mut rng).unwrap(),
-                _ => panic!("Invalid type"),
-            };
+            mut_val = choices
+                .choose(&mut rng)
+                .expect("predicates and transform are non-empty const arrays");
         }
 
         let mutation = Mutation::new(
@@ -517,9 +519,13 @@ impl MutationOperators {
 
         // Need to make sure the current node is either "first", "last", "firstOrNull", or "lastOrNull"
         // If it is, then we need to change it to the other one
-        let file = fs::read(file_name).expect("Failed to read file");
+        let Some(file) = read_source(file_name) else {
+            return;
+        };
         let file = file.as_slice();
-        let val = root_node.utf8_text(file).unwrap();
+        let Ok(val) = root_node.utf8_text(file) else {
+            return;
+        };
 
         if !changes.contains_key(val) {
             return;
@@ -546,9 +552,13 @@ impl MutationOperators {
         file_name: &str,
     ) {
         // Get the value of the node
-        let file = fs::read(file_name).expect("Failed to read file");
+        let Some(file) = read_source(file_name) else {
+            return;
+        };
         let file = file.as_slice();
-        let val = root_node.utf8_text(file).unwrap();
+        let Ok(val) = root_node.utf8_text(file) else {
+            return;
+        };
 
         // Only `return@x`, `continue@x` and `break@x` carry a label.
         // `@` anywhere else (a string in the returned value) is not one.
@@ -606,7 +616,9 @@ impl MutationOperators {
         // Get a random branch other than the last branch (this is usually the else branch)
         let mut rng = self.rng_for(file_seed, root_node.start_byte(), root_node.end_byte());
         let index = rng.gen_range(0..when_entry_list.len() - 1);
-        let node = when_entry_list.get(index).unwrap();
+        let Some(node) = when_entry_list.get(index) else {
+            return;
+        };
 
         // Remove the node
         let mutation = Mutation::new(
@@ -646,9 +658,13 @@ impl MutationOperators {
             return;
         }
         // Get the value
-        let file = fs::read(file_name).expect("Failed to read file");
+        let Some(file) = read_source(file_name) else {
+            return;
+        };
         let file = file.as_slice();
-        let val = child.utf8_text(file).unwrap();
+        let Ok(val) = child.utf8_text(file) else {
+            return;
+        };
         let exception: KotlinExceptions =
             val.parse().unwrap_or(KotlinExceptions::ArithmeticException);
 
@@ -676,14 +692,18 @@ impl MutationOperators {
         file_name: &str,
         file_seed: u64,
     ) {
-        let file = fs::read(file_name).expect("Failed to read file");
+        let Some(file) = read_source(file_name) else {
+            return;
+        };
         let file = file.as_slice();
 
         let Ok(child_type) = KotlinTypes::new(node.kind()) else {
             return;
         };
         // Change the literal to a different literal
-        let val = node.utf8_text(file).unwrap();
+        let Ok(val) = node.utf8_text(file) else {
+            return;
+        };
         match child_type {
             KotlinTypes::IntegerLiteral | KotlinTypes::HexLiteral => {
                 // `10L` parses as long_literal(integer_literal, "L"); the parent handles it
@@ -719,13 +739,13 @@ impl MutationOperators {
             }
             KotlinTypes::StringLiteral => {
                 // Replace the string with a different string
-                let val = r#""Hello I am a Mutant!""#.to_string();
+                let replacement = r#""Hello I am a Mutant!""#.to_string();
 
                 let mutation = Mutation::new(
                     node.start_byte(),
                     node.end_byte(),
-                    val,
-                    node.utf8_text(file).unwrap().to_string(),
+                    replacement,
+                    val.to_string(),
                     node.start_position().row + 1,
                     self.clone(),
                     file_name.to_string(),
@@ -733,7 +753,9 @@ impl MutationOperators {
                 mutations_made.push(mutation);
             }
             KotlinTypes::BooleanLiteral => {
-                let val = val.parse::<bool>().unwrap();
+                let Ok(val) = val.parse::<bool>() else {
+                    return;
+                };
                 // Change the value and create a mutation
                 let mutated_val = !val;
 
@@ -789,14 +811,14 @@ impl MutationOperators {
             }
             KotlinTypes::CharacterLiteral => {
                 // Remove the single quotes and get the value
-                let val = val
+                let Some(val) = val
                     .strip_prefix('\'')
-                    .unwrap()
-                    .strip_suffix('\'')
-                    .unwrap()
-                    .chars()
-                    .next()
-                    .unwrap();
+                    .and_then(|v| v.strip_suffix('\''))
+                    .and_then(|v| v.chars().next())
+                else {
+                    tracing::debug!("Skipping character literal `{val}`: unsupported form");
+                    return;
+                };
 
                 // Get a random character between 'a' and 'z'
                 let mut rng = self.rng_for(file_seed, node.start_byte(), node.end_byte());
@@ -817,6 +839,18 @@ impl MutationOperators {
                 mutations_made.push(mutation);
             }
             _ => {}
+        }
+    }
+}
+
+/// Reads the source file for node text. A file that cannot be read is skipped with a warning,
+/// so one bad file does not stop the run.
+fn read_source(file_name: &str) -> Option<Vec<u8>> {
+    match fs::read(file_name) {
+        Ok(bytes) => Some(bytes),
+        Err(e) => {
+            tracing::warn!("Skipping mutation in {file_name}: could not read file: {e}");
+            None
         }
     }
 }
@@ -1786,5 +1820,40 @@ fun area(s: Shape, xs: List<Int>?): Double {
                 );
             }
         }
+    }
+
+    #[test]
+    fn odd_literals_and_bare_nodes_do_not_panic() {
+        let file_name = temp_dir()
+            .join(format!("mk_odd_{}.kt", uuid::Uuid::new_v4()))
+            .to_string_lossy()
+            .to_string();
+        for code in ["1", "''", "'", "true", "-1", "when {}", "x?.let { }", ""] {
+            fs::write(&file_name, code).unwrap();
+            let tree = get_ast(code);
+            for op in [
+                MutationOperators::LiteralChangeOperator,
+                MutationOperators::ExceptionChangeOperator,
+                MutationOperators::WhenRemoveBranchOperator,
+                MutationOperators::RemoveLabelOperator,
+                MutationOperators::FunctionalReplacementOperator,
+                MutationOperators::FunctionalBinaryReplacementOperator,
+            ] {
+                let _ = op.find_mutation(&tree, &file_name, "odd.kt", TEST_SEED);
+            }
+        }
+        fs::remove_file(&file_name).unwrap();
+    }
+
+    #[test]
+    fn missing_source_file_skips_the_mutation_instead_of_panicking() {
+        let tree = get_ast("val a = 1\n");
+        let made = MutationOperators::LiteralChangeOperator.find_mutation(
+            &tree,
+            &"/no/such/file.kt".to_string(),
+            "file.kt",
+            TEST_SEED,
+        );
+        assert!(made.is_empty());
     }
 }

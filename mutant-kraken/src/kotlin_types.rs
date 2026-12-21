@@ -67,7 +67,9 @@ impl KotlinExceptions {
         let exceptions = KotlinExceptions::get_all_exceptions();
         let mut rnd = self;
         while rnd == self {
-            rnd = exceptions.choose(rng).unwrap();
+            rnd = exceptions
+                .choose(rng)
+                .expect("get_all_exceptions returns a fixed non-empty list");
         }
 
         *rnd
