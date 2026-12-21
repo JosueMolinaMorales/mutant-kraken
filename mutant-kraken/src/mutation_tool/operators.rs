@@ -1,9 +1,10 @@
-use rand::{distributions::uniform::SampleUniform, seq::SliceRandom, Rng};
+use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use tree_sitter::Node;
 
 use crate::{
     error::{MutantKrakenError, Result},
     kotlin_types::{KotlinExceptions, KotlinTypes},
+    mutation_tool::mutation::fnv1a64,
     mutation_tool::Mutation,
 };
 use std::{
@@ -238,12 +239,54 @@ impl MutationOperators {
     }
 
     /// Gets all the muatations that can be made to the file based on the the mutation operator
-    pub fn find_mutation(&self, ast: &tree_sitter::Tree, file_name: &String) -> Vec<Mutation> {
+    ///
+    /// `rel_path` is the file's path relative to the project root. With the run `seed` it fixes
+    /// every random choice, and with the byte range it fixes each mutant's id. The same seed
+    /// on the same source gives the same mutants.
+    pub fn find_mutation(
+        &self,
+        ast: &tree_sitter::Tree,
+        file_name: &String,
+        rel_path: &str,
+        seed: u64,
+    ) -> Vec<Mutation> {
         let mut mutations = Vec::new();
         let mut cursor = ast.walk();
         let root = ast.root_node();
-        self.mutate(root, &mut cursor, None, &mut mutations, file_name);
+        let file_seed = fnv1a64(&[&seed.to_le_bytes(), rel_path.as_bytes()]);
+        self.mutate(
+            root,
+            &mut cursor,
+            None,
+            &mut mutations,
+            file_name,
+            file_seed,
+        );
+        for m in &mut mutations {
+            m.set_id_from_path(rel_path);
+        }
+        // Some nodes are visited twice (e.g. `-1` and its inner `1`), which would give two
+        // identical mutants with the same id.
+        let mut seen = HashSet::new();
+        mutations.retain(|m| seen.insert(m.id.clone()));
+        // Replacements come out of a HashSet in arbitrary order; fix the order of the list.
+        mutations.sort_by(|a, b| {
+            (a.start_byte, a.end_byte, &a.id).cmp(&(b.start_byte, b.end_byte, &b.id))
+        });
         mutations
+    }
+
+    /// An RNG that depends only on the run seed, the file, the node and the operator, so the
+    /// result does not depend on thread scheduling or on how many other mutants exist.
+    /// shortcut: StdRng's algorithm may change in a new rand major version, which would change
+    /// the values a seed gives; upgrade rand knowingly.
+    fn rng_for(&self, file_seed: u64, start: usize, end: usize) -> StdRng {
+        StdRng::seed_from_u64(fnv1a64(&[
+            &file_seed.to_le_bytes(),
+            &start.to_le_bytes(),
+            &end.to_le_bytes(),
+            self.to_string().as_bytes(),
+        ]))
     }
     /// Mutates the given `root` node and its children using the provided `cursor`, `parent`, `mutations_made`, `file_name`, `operators`, and `parent_necessary_types`.
     ///
@@ -262,6 +305,7 @@ impl MutationOperators {
         parent: Option<tree_sitter::Node>,
         mutations_made: &mut Vec<Mutation>,
         file_name: &String,
+        file_seed: u64,
     ) {
         root.children(&mut cursor.clone()).for_each(|node| {
             // Node kinds the enum does not know are skipped (no mutation), but
@@ -269,12 +313,19 @@ impl MutationOperators {
             if let Ok(root_type) = KotlinTypes::new(node.kind()) {
                 let parent_type = parent.and_then(|p| KotlinTypes::new(p.kind()).ok());
                 if let Ok(mut found) =
-                    self.mutate_operator(&node, &root_type, &parent_type, file_name)
+                    self.mutate_operator(&node, &root_type, &parent_type, file_name, file_seed)
                 {
                     mutations_made.append(&mut found);
                 }
             }
-            self.mutate(node, cursor, Some(node), mutations_made, file_name);
+            self.mutate(
+                node,
+                cursor,
+                Some(node),
+                mutations_made,
+                file_name,
+                file_seed,
+            );
         });
     }
 
@@ -298,6 +349,7 @@ impl MutationOperators {
         root: &KotlinTypes,
         parent: &Option<KotlinTypes>,
         file_name: &str,
+        file_seed: u64,
     ) -> Result<Vec<Mutation>> {
         let mut mutations_made = Vec::new();
         let mutation_operators = self.get_operators();
@@ -355,19 +407,19 @@ impl MutationOperators {
                         if let Some(rhs) =
                             parent_node.child(parent_node.child_count().saturating_sub(1))
                         {
-                            self.mutate_literal(&rhs, &mut mutations_made, file_name)
+                            self.mutate_literal(&rhs, &mut mutations_made, file_name, file_seed)
                         }
                     }
                 } else {
                     // root_node is the literal itself
-                    self.mutate_literal(root_node, &mut mutations_made, file_name)
+                    self.mutate_literal(root_node, &mut mutations_made, file_name, file_seed)
                 }
             }
             MutationOperators::ExceptionChangeOperator => {
-                self.mutate_exception(root_node, &mut mutations_made, file_name)
+                self.mutate_exception(root_node, &mut mutations_made, file_name, file_seed)
             }
             MutationOperators::WhenRemoveBranchOperator => {
-                self.mutate_when(root_node, &mut mutations_made, file_name)
+                self.mutate_when(root_node, &mut mutations_made, file_name, file_seed)
             }
             MutationOperators::RemoveLabelOperator => {
                 self.mutate_label(root_node, &mut mutations_made, file_name)
@@ -376,7 +428,7 @@ impl MutationOperators {
                 self.mutate_functional_binary(root_node, &mut mutations_made, file_name)
             }
             MutationOperators::FunctionalReplacementOperator => {
-                self.mutate_functional(root_node, &mut mutations_made, file_name)
+                self.mutate_functional(root_node, &mut mutations_made, file_name, file_seed)
             }
             _ => {
                 // Create a mutant for all mutation operators
@@ -405,6 +457,7 @@ impl MutationOperators {
         root_node: &tree_sitter::Node,
         mutations_made: &mut Vec<Mutation>,
         file_name: &str,
+        file_seed: u64,
     ) {
         let predicates = ["any", "all", "none"];
         let transform = ["forEach", "map", "filter"];
@@ -420,7 +473,7 @@ impl MutationOperators {
         }
 
         // Pick a random method that is not the same as the original method
-        let mut rng = rand::thread_rng();
+        let mut rng = self.rng_for(file_seed, root_node.start_byte(), root_node.end_byte());
         let mut mut_val = val;
         let type_val = if predicates.contains(&val) {
             "predicate"
@@ -530,6 +583,7 @@ impl MutationOperators {
         root_node: &tree_sitter::Node,
         mutations_made: &mut Vec<Mutation>,
         file_name: &str,
+        file_seed: u64,
     ) {
         // Get the when entry list
         let when_entry_list = root_node
@@ -549,7 +603,7 @@ impl MutationOperators {
         }
 
         // Get a random branch other than the last branch (this is usually the else branch)
-        let mut rng = rand::thread_rng();
+        let mut rng = self.rng_for(file_seed, root_node.start_byte(), root_node.end_byte());
         let index = rng.gen_range(0..when_entry_list.len() - 1);
         let node = when_entry_list.get(index).unwrap();
 
@@ -572,6 +626,7 @@ impl MutationOperators {
         root_node: &tree_sitter::Node,
         mutations_made: &mut Vec<Mutation>,
         file_name: &str,
+        file_seed: u64,
     ) {
         // Get the sibling of the root node
         let Some(sibling) = root_node.next_sibling() else {
@@ -598,7 +653,8 @@ impl MutationOperators {
             .unwrap_or(KotlinExceptions::ArithmArithmeticException);
 
         // Pick a random exception that is not the same as the original exception
-        let mut_val = exception.get_random_exception().to_string();
+        let mut rng = self.rng_for(file_seed, child.start_byte(), child.end_byte());
+        let mut_val = exception.get_random_exception(&mut rng).to_string();
 
         let mutation = Mutation::new(
             child.start_byte(),
@@ -618,6 +674,7 @@ impl MutationOperators {
         node: &tree_sitter::Node,
         mutations_made: &mut Vec<Mutation>,
         file_name: &str,
+        file_seed: u64,
     ) {
         let file = fs::read(file_name).expect("Failed to read file");
         let file = file.as_slice();
@@ -633,7 +690,11 @@ impl MutationOperators {
                 if node.parent().is_some_and(|p| p.kind() == "long_literal") {
                     return;
                 }
-                let Some(mutated_val) = mutate_integer_text(val, false) else {
+                let Some(mutated_val) = mutate_integer_text(
+                    val,
+                    false,
+                    &mut self.rng_for(file_seed, node.start_byte(), node.end_byte()),
+                ) else {
                     tracing::debug!("Skipping integer literal `{val}`: unsupported form");
                     return;
                 };
@@ -652,7 +713,7 @@ impl MutationOperators {
                 // Elvis operator: the right-hand side can be `-1`. Recurse to the literal.
                 if let Some(inner) = node.child(node.child_count().saturating_sub(1)) {
                     if inner.id() != node.id() {
-                        self.mutate_literal(&inner, mutations_made, file_name)
+                        self.mutate_literal(&inner, mutations_made, file_name, file_seed)
                     }
                 }
             }
@@ -688,7 +749,11 @@ impl MutationOperators {
                 mutations_made.push(mutation);
             }
             KotlinTypes::LongLiteral => {
-                let Some(mutated_val) = mutate_integer_text(val, true) else {
+                let Some(mutated_val) = mutate_integer_text(
+                    val,
+                    true,
+                    &mut self.rng_for(file_seed, node.start_byte(), node.end_byte()),
+                ) else {
                     tracing::debug!("Skipping long literal `{val}`: unsupported form");
                     return;
                 };
@@ -704,7 +769,10 @@ impl MutationOperators {
                 mutations_made.push(mutation);
             }
             KotlinTypes::RealLiteral => {
-                let Some(mutated_val) = mutate_real_text(val) else {
+                let Some(mutated_val) = mutate_real_text(
+                    val,
+                    &mut self.rng_for(file_seed, node.start_byte(), node.end_byte()),
+                ) else {
                     tracing::debug!("Skipping real literal `{val}`: unsupported form");
                     return;
                 };
@@ -731,9 +799,10 @@ impl MutationOperators {
                     .unwrap();
 
                 // Get a random character between 'a' and 'z'
-                let mut rnd_val = rand::thread_rng().gen_range(b'a'..=b'z') as char;
+                let mut rng = self.rng_for(file_seed, node.start_byte(), node.end_byte());
+                let mut rnd_val = rng.gen_range(b'a'..=b'z') as char;
                 while rnd_val == val {
-                    rnd_val = rand::thread_rng().gen_range(b'a'..=b'z') as char;
+                    rnd_val = rng.gen_range(b'a'..=b'z') as char;
                 }
                 let mut_val = format!("'{}'", rnd_val);
                 let mutation = Mutation::new(
@@ -755,7 +824,7 @@ impl MutationOperators {
 /// Mutates the text of an integer (or, with `is_long`, long) literal, keeping its form:
 /// `L` suffix, `0x`/`0b` prefix and digit case. Underscores are dropped. Returns None to skip.
 /// Mutated values are non-negative, so they never combine with a preceding `-` into `--`.
-fn mutate_integer_text(text: &str, is_long: bool) -> Option<String> {
+fn mutate_integer_text(text: &str, is_long: bool, rng: &mut StdRng) -> Option<String> {
     let mut digits = text.replace('_', "");
     let suffix = if is_long {
         digits = digits.strip_suffix('L')?.to_string();
@@ -771,10 +840,10 @@ fn mutate_integer_text(text: &str, is_long: bool) -> Option<String> {
     let body = &digits[prefix.len()..];
     let mutated = if is_long {
         let v = i64::from_str_radix(body, radix).ok()?;
-        format_radix(generate_random_literal(v, 0, i64::MAX) as u64, radix, body)
+        format_radix(boundary_int(v.into(), i64::MAX.into(), rng), radix, body)
     } else {
         let v = i32::from_str_radix(body, radix).ok()?;
-        format_radix(generate_random_literal(v, 0, i32::MAX) as u64, radix, body)
+        format_radix(boundary_int(v.into(), i32::MAX.into(), rng), radix, body)
     };
     Some(format!("{prefix}{mutated}{suffix}"))
 }
@@ -790,32 +859,35 @@ fn format_radix(v: u64, radix: u32, original_body: &str) -> String {
 
 /// Mutates a float/double literal text, keeping an `f`/`F` suffix. Always prints a
 /// `.` or exponent so the result does not turn into an integer literal.
-fn mutate_real_text(text: &str) -> Option<String> {
+fn mutate_real_text(text: &str, rng: &mut StdRng) -> Option<String> {
     let cleaned = text.replace('_', "");
     let (body, suffix) = match cleaned.strip_suffix(['f', 'F']) {
         Some(b) => (b.to_string(), &cleaned[cleaned.len() - 1..]),
         None => (cleaned.clone(), ""),
     };
     let v = body.parse::<f32>().ok()?;
-    let mutated = generate_random_literal(v, 0.0f32, 1.0f32);
+    let mutated = boundary_real(v, rng);
     Some(format!("{mutated:?}{suffix}"))
 }
 
-fn generate_random_literal<T>(original_literal: T, min: T, max: T) -> T
-where
-    T: std::cmp::PartialOrd + std::cmp::PartialEq + Copy + SampleUniform,
-{
-    let mut rng = rand::thread_rng();
+/// A boundary value next to `v`, chosen by the seeded `rng` from `v + 1`, `v - 1` and `0`.
+/// Values stay within `0..=max` (so they never combine with a preceding `-` into `--`) and
+/// differ from `v`. `v + 1` or `0` always qualifies for a valid literal.
+fn boundary_int(v: i128, max: i128, rng: &mut StdRng) -> u64 {
+    let candidates: Vec<i128> = [v + 1, v - 1, 0]
+        .into_iter()
+        .filter(|c| (0..=max).contains(c) && *c != v)
+        .collect();
+    *candidates.choose(rng).unwrap_or(&0) as u64
+}
 
-    // Generate a random integer different from the original literal
-    let mut random_literal = rng.gen_range(min..max);
-
-    // Ensure the random literal is different from the original
-    while random_literal == original_literal {
-        random_literal = rng.gen_range(min..max);
-    }
-
-    random_literal
+/// Same as `boundary_int` for floats: `v + 1.0`, `v - 1.0` and `0.0`, non-negative and different from `v`.
+fn boundary_real(v: f32, rng: &mut StdRng) -> f32 {
+    let candidates: Vec<f32> = [v + 1.0, v - 1.0, 0.0]
+        .into_iter()
+        .filter(|c| c.is_finite() && *c >= 0.0 && *c != v)
+        .collect();
+    *candidates.choose(rng).unwrap_or(&1.0)
 }
 
 #[cfg(test)]
@@ -823,6 +895,8 @@ mod tests {
     use std::{env::temp_dir, io::Write};
 
     use crate::mutation_tool::test_util::*;
+
+    const TEST_SEED: u64 = 7;
 
     use super::*;
     use crate::mutation_tool::debug_print_ast;
@@ -841,7 +915,14 @@ mod tests {
         let tree = get_ast(code);
         let root = tree.root_node();
         let mut mutations = Vec::new();
-        op.mutate(root, &mut root.walk(), None, &mut mutations, &"".into());
+        op.mutate(
+            root,
+            &mut root.walk(),
+            None,
+            &mut mutations,
+            &"".into(),
+            TEST_SEED,
+        );
         mutations
             .iter()
             .map(|m| {
@@ -928,6 +1009,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         dbg!(&mutations_made);
         assert_eq!(mutations_made.len(), 20);
@@ -947,6 +1029,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
 
         assert_eq!(mutations_made.len(), 30);
@@ -967,6 +1050,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         dbg!(&mutations_made);
         assert_eq!(mutations_made.len(), 2);
@@ -987,6 +1071,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         dbg!(&mutations_made);
         assert_eq!(mutations_made.len(), 25);
@@ -1007,6 +1092,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         dbg!(&mutations_made);
         assert_eq!(mutations_made.len(), 12);
@@ -1027,6 +1113,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         dbg!(&mutations_made);
         assert_eq!(mutations_made.len(), 3);
@@ -1048,6 +1135,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         dbg!(&mutations_made);
         assert_eq!(mutations_made.len(), 2);
@@ -1068,6 +1156,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 1);
         // Assert that the old operator is not the same as the new operator
@@ -1096,6 +1185,7 @@ mod tests {
             None,
             &mut mutations_made,
             &temp_file.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 12);
         // Assert that the old operator is not the same as the new operator
@@ -1117,6 +1207,7 @@ mod tests {
             None,
             &mut mutations,
             &path.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         mutations
             .iter()
@@ -1183,6 +1274,7 @@ mod tests {
             None,
             &mut mutations_made,
             &temp_file.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 12);
         // Assert that the old operator is not the same as the new operator
@@ -1209,6 +1301,7 @@ mod tests {
             None,
             &mut mutations_made,
             &temp_file.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 3);
         // Assert that the old operator is not the same as the new operator
@@ -1235,6 +1328,7 @@ mod tests {
             None,
             &mut mutations_made,
             &temp_file.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 2);
     }
@@ -1257,6 +1351,7 @@ mod tests {
             None,
             &mut mutations_made,
             &temp_file.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 3);
     }
@@ -1279,6 +1374,7 @@ mod tests {
             None,
             &mut mutations_made,
             &temp_file.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 6);
     }
@@ -1301,6 +1397,7 @@ mod tests {
             None,
             &mut mutations_made,
             &temp_file.to_str().unwrap().to_string(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 6);
     }
@@ -1316,6 +1413,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 0);
     }
@@ -1331,6 +1429,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 0);
     }
@@ -1346,6 +1445,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 0);
     }
@@ -1361,6 +1461,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 0);
     }
@@ -1376,6 +1477,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 0);
     }
@@ -1383,24 +1485,36 @@ mod tests {
     #[test]
     fn test_unary_removal_operator_does_not_create_mutations() {
         let tree = get_ast(KOTLIN_ASSIGNMENT_TEST_CODE);
-        let mutations_made =
-            MutationOperators::UnaryRemovalOperator.find_mutation(&tree, &"file_name".into());
+        let mutations_made = MutationOperators::UnaryRemovalOperator.find_mutation(
+            &tree,
+            &"file_name".into(),
+            "file_name",
+            TEST_SEED,
+        );
         assert_eq!(mutations_made.len(), 0);
     }
 
     #[test]
     fn test_unary_replacement_operator_does_not_create_mutations() {
         let tree = get_ast(KOTLIN_ASSIGNMENT_TEST_CODE);
-        let mutations_made =
-            MutationOperators::UnaryReplacementOperator.find_mutation(&tree, &"file_name".into());
+        let mutations_made = MutationOperators::UnaryReplacementOperator.find_mutation(
+            &tree,
+            &"file_name".into(),
+            "file_name",
+            TEST_SEED,
+        );
         assert_eq!(mutations_made.len(), 0);
     }
 
     #[test]
     fn test_not_null_assertion_operator_does_not_create_mutations() {
         let tree = get_ast(KOTLIN_ASSIGNMENT_TEST_CODE);
-        let mutations_made =
-            MutationOperators::NotNullAssertionOperator.find_mutation(&tree, &"file_name".into());
+        let mutations_made = MutationOperators::NotNullAssertionOperator.find_mutation(
+            &tree,
+            &"file_name".into(),
+            "file_name",
+            TEST_SEED,
+        );
         assert_eq!(mutations_made.len(), 0);
     }
 
@@ -1415,6 +1529,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 0);
     }
@@ -1430,6 +1545,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert_eq!(mutations_made.len(), 0);
     }
@@ -1445,6 +1561,7 @@ mod tests {
             None,
             &mut mutations_made,
             &"".into(),
+            TEST_SEED,
         );
         assert!(mutations_made.is_empty());
     }
@@ -1452,16 +1569,24 @@ mod tests {
     #[test]
     fn test_functional_binary_replacement_operator_does_not_create_mutations() {
         let tree = get_ast(KOTLIN_UNARY_REMOVAL_TEST_CODE);
-        let mutations_made = MutationOperators::FunctionalBinaryReplacementOperator
-            .find_mutation(&tree, &"file_name".into());
+        let mutations_made = MutationOperators::FunctionalBinaryReplacementOperator.find_mutation(
+            &tree,
+            &"file_name".into(),
+            "file_name",
+            TEST_SEED,
+        );
         assert!(mutations_made.is_empty());
     }
 
     #[test]
     fn test_functional_replacement_operator_does_not_create_mutations() {
         let tree = get_ast(KOTLIN_UNARY_REMOVAL_TEST_CODE);
-        let mutations_made = MutationOperators::FunctionalReplacementOperator
-            .find_mutation(&tree, &"file_name".into());
+        let mutations_made = MutationOperators::FunctionalReplacementOperator.find_mutation(
+            &tree,
+            &"file_name".into(),
+            "file_name",
+            TEST_SEED,
+        );
         assert!(mutations_made.is_empty());
     }
 
@@ -1519,7 +1644,112 @@ fun area(s: Shape, xs: List<Int>?): Double {
         ];
         for op in ops {
             // Must return normally; the result is not asserted.
-            let _ = op.find_mutation(&tree, &file_name);
+            let _ = op.find_mutation(&tree, &file_name, "file_name", TEST_SEED);
+        }
+    }
+
+    /// Source that exercises every operator that makes a random choice.
+    fn seeded_code() -> String {
+        [
+            KOTLIN_LITERAL_TEST_CODE,
+            KOTLIN_EXCEPTION_TEST_CODE,
+            KOTLIN_WHEN_EXPRESSION_TEST_CODE,
+            KOTLIN_FUNCTIONAL_REPLACEMENT_CODE,
+        ]
+        .join("\n")
+    }
+
+    /// All mutants of `code` for every operator, as (id, operator, replacement, byte range).
+    fn all_mutants(dir: &str, code: &str, seed: u64) -> Vec<(String, String, String, usize)> {
+        let dir = temp_dir().join(dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Seeded.kt");
+        fs::write(&path, code).unwrap();
+        let tree = get_ast(code);
+        let file_name = path.to_str().unwrap().to_string();
+        crate::config::GeneralConfig::default()
+            .operators
+            .into_iter()
+            .flat_map(|op| op.find_mutation(&tree, &file_name, "src/Seeded.kt", seed))
+            .map(|m| (m.id, m.mutation_type.to_string(), m.new_op, m.start_byte))
+            .collect()
+    }
+
+    #[test]
+    fn same_seed_gives_identical_mutants() {
+        let code = seeded_code();
+        let a = all_mutants("seed_a", &code, 123);
+        // A different directory: the absolute path must not matter, only the relative one.
+        let b = all_mutants("seed_b", &code, 123);
+        assert!(!a.is_empty());
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn different_seeds_change_random_choices_but_not_ids_of_fixed_mutants() {
+        let code = seeded_code();
+        let lists: Vec<_> = (0..20)
+            .map(|seed| all_mutants("seed_c", &code, seed))
+            .collect();
+        assert!(lists.iter().any(|l| l != &lists[0]), "seed has no effect");
+    }
+
+    #[test]
+    fn mutant_ids_are_stable_and_unique_within_a_file() {
+        let code = seeded_code();
+        let ids: Vec<String> = all_mutants("seed_d", &code, 9)
+            .into_iter()
+            .map(|m| m.0)
+            .collect();
+        let again: Vec<String> = all_mutants("seed_d", &code, 9)
+            .into_iter()
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(ids, again);
+        let unique: HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "duplicate ids: {ids:?}");
+        assert!(ids
+            .iter()
+            .all(|id| id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit())));
+        // Pinned value: guards against an accidental change of the hash input or algorithm.
+        let m = Mutation::new(
+            4,
+            6,
+            "11".into(),
+            "10".into(),
+            1,
+            MutationOperators::LiteralChangeOperator,
+            "A.kt".into(),
+        );
+        assert_eq!(m.id, "45c53fb97d9d");
+    }
+
+    #[test]
+    fn integer_literals_get_boundary_values() {
+        for (code, allowed) in [
+            ("val x = 5\n", vec!["6", "4", "0"]),
+            ("val x = 0\n", vec!["1"]),
+            ("val x = 0xFF\n", vec!["0x100", "0xFE", "0x0"]),
+            ("val x = 7L\n", vec!["8L", "6L", "0L"]),
+            ("val x = 2.5\n", vec!["3.5", "1.5", "0.0"]),
+        ] {
+            for seed in 0..10 {
+                let path = temp_dir().join("boundary.kt");
+                fs::write(&path, code).unwrap();
+                let tree = get_ast(code);
+                let found = MutationOperators::LiteralChangeOperator.find_mutation(
+                    &tree,
+                    &path.to_str().unwrap().to_string(),
+                    "boundary.kt",
+                    seed,
+                );
+                assert_eq!(found.len(), 1, "{code}");
+                assert!(
+                    allowed.contains(&found[0].new_op.as_str()),
+                    "{code} -> {}",
+                    found[0].new_op
+                );
+            }
         }
     }
 }

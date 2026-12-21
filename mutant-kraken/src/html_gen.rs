@@ -16,7 +16,7 @@ fn read_file_content(file_path: &str) -> Result<Vec<String>, std::io::Error> {
     Ok(content.lines().map(|line| line.to_string()).collect())
 }
 
-pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
+pub fn build_html_page(data: &Vec<Mutation>, path: &Path, seed: u64) {
     // Group the mutations by file name
     let mut file_mutations = HashMap::new();
     for mutation in data {
@@ -656,7 +656,7 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
                     div(class="container") {
                         div(class="header") {
                             h1 { : "🦑 Mutant Kraken Results"; }
-                            div(class="subtitle") { : "Mutation Testing Report"; }
+                            div(class="subtitle") { : format!("Mutation Testing Report (seed {seed})"); }
                         }
 
                         div(class="stats-grid") {
@@ -740,6 +740,7 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path) {
                                                             _ => "in-progress"
                                                         })) { : format!("{}", mutation.result); }
                                                     }
+                                                    div(class="mutation-id") { : format!("Id: {}", mutation.id); }
                                                     div(class="mutation-change") {
                                                         div(class="change-old") {
                                                             span(class="change-label") { : "Original: "; }
@@ -1052,7 +1053,7 @@ mod test {
         }
 
         // Call the function
-        build_html_page(&mutations, Path::new("./mutant-kraken-dist"));
+        build_html_page(&mutations, Path::new("./mutant-kraken-dist"), 42);
 
         // Read the generated HTML file
         let file_path = Path::new("mutant-kraken-dist").join("report.html");

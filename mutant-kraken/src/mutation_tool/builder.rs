@@ -81,6 +81,7 @@ mod tests {
 
         let builder = MutationToolBuilder::new().set_mutate_config(MutationCommandConfig {
             path: temp_dir.to_str().unwrap().to_string(),
+            seed: None,
         });
         let mutation_tool = builder.build();
 
@@ -91,6 +92,7 @@ mod tests {
             mutation_tool.mutate_config,
             MutationCommandConfig {
                 path: temp_dir.to_str().unwrap().to_string(),
+                seed: None,
             }
         );
         assert_eq!(
@@ -138,6 +140,7 @@ mod tests {
         let builder = MutationToolBuilder::new()
             .set_mutate_config(MutationCommandConfig {
                 path: temp_dir.to_str().unwrap().to_string(),
+                seed: None,
             })
             .set_general_config(general_config.clone());
         let mutation_tool = builder.build();
@@ -161,6 +164,7 @@ mod tests {
 
         let mutate_config = MutationCommandConfig {
             path: temp_dir.to_str().unwrap().to_string(),
+            seed: None,
         };
 
         let builder = MutationToolBuilder::new().set_mutate_config(mutate_config.clone());
@@ -183,6 +187,7 @@ mod tests {
         let builder = MutationToolBuilder::new()
             .set_mutate_config(MutationCommandConfig {
                 path: temp_dir.to_str().unwrap().to_string(),
+                seed: None,
             })
             .set_mutation_comment(true);
         let mutation_tool = builder.build();
@@ -199,6 +204,7 @@ mod tests {
 
         let builder = MutationToolBuilder::new().set_mutate_config(MutationCommandConfig {
             path: temp_dir.to_str().unwrap().to_string(),
+            seed: None,
         });
         let mutation_tool = builder.build();
 
@@ -212,6 +218,7 @@ mod tests {
             mutation_tool.mutate_config,
             MutationCommandConfig {
                 path: temp_dir.to_str().unwrap().to_string(),
+                seed: None,
             }
         );
         assert_eq!(
