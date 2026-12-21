@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Rust (JDK ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["17", "21"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+      - name: cargo clippy (warnings allowed for now)
+        run: cargo clippy --workspace --all-targets 2>&1 | tee clippy.log
+      - name: Clippy warning count
+        run: |
+          count=$(grep -c '^warning' clippy.log || true)
+          echo "clippy warnings: $count" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: cargo build
+        run: cargo build --workspace
+      - name: cargo test (unit tests)
+        run: cargo test --workspace --lib --bins
+
+  e2e-fixture:
+    # Known failure: the demo fixture pins Gradle 7.5.1 / Kotlin 1.8 / jvmToolchain(8).
+    # Allowed to fail until the fixture is modernized in a separate PR.
+    name: e2e demo fixture (allowed to fail, JDK ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["17", "21"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test (e2e, demo fixture)
+        run: cargo test --workspace --test mutant_kraken
