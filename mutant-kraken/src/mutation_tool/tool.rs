@@ -23,7 +23,6 @@ use crate::{gradle, html_gen};
 use super::MutationToolBuilder;
 
 pub struct MutationTool {
-    parser: Arc<Mutex<tree_sitter::Parser>>,
     pub mutate_config: MutationCommandConfig,
     pub mutation_operators: Arc<Vec<MutationOperators>>,
     pub output_directory: String,
@@ -61,12 +60,8 @@ impl MutationTool {
         mutation_operators: Vec<MutationOperators>,
         enable_mutation_comment: bool,
     ) -> Result<Self> {
-        let mut parser = tree_sitter::Parser::new();
-        parser
-            .set_language(&tree_sitter_kotlin::language())
-            .map_err(|e| {
-                MutantKrakenError::Error(format!("Error while setting language: {}", e))
-            })?;
+        // Fail early if the Kotlin grammar cannot be loaded
+        new_parser()?;
 
         // Validate config path
         // Check if it exists
@@ -106,7 +101,6 @@ impl MutationTool {
 
         Ok(Self {
             mutate_config,
-            parser: Arc::new(Mutex::new(parser)),
             mutation_operators: Arc::new(mutation_operators),
             output_directory,
             mutation_dir,
@@ -507,15 +501,14 @@ impl MutationTool {
                 // Clone shared state for each thread
                 let mutation_count = mutation_count.clone();
                 let file_mutations = file_mutations.clone();
-                let parser = self.parser.clone();
                 let mutation_operators = self.mutation_operators.clone();
 
                 // Spawn a thread for each file
                 s.spawn(move |_| {
                     // Parse the file content using the parser
-                    let ast = parser
-                        .lock()
-                        .expect("Failed to lock parser")
+                    // Each task owns its parser, so parsing runs in parallel
+                    let ast = new_parser()
+                        .expect("Failed to create parser")
                         .parse(fs::read_to_string(&file).expect("File Not Found!"), None)
                         .expect("Parsing file failed");
 
@@ -732,6 +725,14 @@ fn create_mutation_chucks(
     chunks
 }
 
+fn new_parser() -> Result<tree_sitter::Parser> {
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_kotlin::language())
+        .map_err(|e| MutantKrakenError::Error(format!("Error while setting language: {}", e)))?;
+    Ok(parser)
+}
+
 fn create_progress_bar(num_mutations: usize) -> Result<Arc<ProgressBar>> {
     let progress_bar = Arc::new(ProgressBar::new(num_mutations as u64));
     progress_bar.set_style(
@@ -774,6 +775,39 @@ mod tests {
     use crate::mutation_tool::test_util::*;
 
     use super::*;
+
+    #[test]
+    fn test_parallel_parsing_gives_same_mutations_as_sequential() {
+        let sources: Vec<String> = (0..8)
+            .map(|i| format!("fun f{i}(a: Int, b: Int): Int {{ return a + b * {i} - (a / 2) }}\nfun g{i}(x: Boolean) = !x && true\n"))
+            .collect();
+        let find = |src: &String| {
+            let tree = new_parser().unwrap().parse(src, None).unwrap();
+            // The random mutation id is left out of the comparison
+            // New operators come out in random order, so sort before comparing
+            let mut out: Vec<_> = [
+                MutationOperators::ArithmeticReplacementOperator,
+                MutationOperators::UnaryRemovalOperator,
+                MutationOperators::LogicalReplacementOperator,
+            ]
+            .iter()
+            .flat_map(|op| op.find_mutation(&tree, &"f.kt".to_string()))
+            .map(|m| (m.start_byte, m.end_byte, m.line_number, m.new_op))
+            .collect();
+            out.sort();
+            out
+        };
+        let sequential: Vec<_> = sources.iter().map(find).collect();
+        let parallel: Vec<_> = std::thread::scope(|s| {
+            let hs: Vec<_> = sources
+                .iter()
+                .map(|src| s.spawn(move || find(src)))
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(sequential, parallel);
+        assert!(sequential.iter().all(|m| !m.is_empty()));
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("mk_{}_{}", name, Uuid::new_v4()));
