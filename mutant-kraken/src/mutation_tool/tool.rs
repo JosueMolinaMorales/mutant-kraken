@@ -838,8 +838,15 @@ fn run_mutant(
         mutation,
         test_timeout,
     ) {
-        tracing::error!("An error occurred building and testing: {}", err);
-        mutation.result = MutationResult::BuildFailed;
+        // gradle::run reports a compile error as Ok with BuildFailed already set, so an Err
+        // here is a tool problem (IO, missing gradlew), not a build failure.
+        tracing::error!(
+            "Tool error while running mutant {} ({}): {}",
+            mutation.id,
+            mutation.file_name,
+            err
+        );
+        mutation.result = MutationResult::Failed;
     }
     Ok(())
 }
@@ -960,6 +967,27 @@ mod tests {
         let d = std::env::temp_dir().join(format!("mk_{}_{}", name, Uuid::new_v4()));
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn gradle_tool_error_is_failed_not_build_failed() {
+        let project = scratch("err_project");
+        let td = scratch("err_td");
+        let dirs = scratch("err_dirs");
+        // No gradlew in `td`, so gradle::run returns Err.
+        fs::write(td.join("F.kt"), "fun f() {}").unwrap();
+        fs::write(dirs.join("F.kt"), "fun f() {}").unwrap();
+        let mut m = Mutation::new(
+            0,
+            1,
+            "a".into(),
+            "b".into(),
+            1,
+            MutationOperators::ArithmeticReplacementOperator,
+            project.join("F.kt").to_string_lossy().into_owned(),
+        );
+        run_mutant(&td, &project, &dirs, &dirs, Duration::from_secs(1), &mut m).unwrap();
+        assert_eq!(m.result, MutationResult::Failed);
     }
 
     #[test]
