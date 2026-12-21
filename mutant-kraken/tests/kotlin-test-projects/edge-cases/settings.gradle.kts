@@ -1,0 +1,3 @@
+
+rootProject.name = "edge-cases"
+
