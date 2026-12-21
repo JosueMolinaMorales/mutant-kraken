@@ -578,6 +578,24 @@ impl MutationTool {
             .map_err(|_| MutantKrakenError::Error("Failed to unwrap file_mutations".to_string()))
     }
 
+    /// Returns true if the file name matches `ignore_files` or the full path
+    /// (with `/` separators) matches `ignore_paths`.
+    fn is_file_ignored(&self, path: &Path) -> bool {
+        let ignore = &self.mutantkraken_config.ignore;
+        let matches = |pattern: &String, text: &str| {
+            Regex::new(pattern)
+                .expect("Failed to convert given regex")
+                .is_match(text)
+        };
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("Failed to convert file name to string");
+        let full_path = path.to_string_lossy().replace('\\', "/");
+        ignore.ignore_files.iter().any(|p| matches(p, file_name))
+            || ignore.ignore_paths.iter().any(|p| matches(p, &full_path))
+    }
+
     /// Gets all files from the given directory and adds them to the given vector.
     /// This function is recursive, so it will also get files from subdirectories.
     /// It will ignore files and directories that match the ignore patterns in the `MutantKrakenConfig`.
@@ -638,24 +656,7 @@ impl MutationTool {
                 continue;
             }
 
-            let file_name = entry.file_name();
-
-            // Skip files matching the specified regex patterns
-            if self
-                .mutantkraken_config
-                .ignore
-                .ignore_files
-                .iter()
-                .any(|ignore_file| {
-                    Regex::new(ignore_file)
-                        .expect("Failed to convert given regex")
-                        .is_match(
-                            file_name
-                                .to_str()
-                                .expect("Failed to convert file name to string"),
-                        )
-                })
-            {
+            if self.is_file_ignored(&path) {
                 continue;
             }
 
@@ -765,6 +766,28 @@ mod tests {
         fs::write(file_id, file_contents).unwrap();
 
         (mutation_test_id, output_directory)
+    }
+
+    #[test]
+    fn test_test_source_sets_are_ignored_by_default() {
+        let (id, out) = create_temp_directory("fun main() {}");
+        let tool = create_mutator_with_specific_operators(id, out, vec![]);
+        for p in [
+            "src/test/kotlin/TestUtils.kt",
+            "app/src/androidTest/kotlin/Helper.kt",
+            "lib/src/testFixtures/kotlin/Fixture.kt",
+            "src/commonTest/kotlin/Helper.kt",
+        ] {
+            assert!(tool.is_file_ignored(Path::new(p)), "{p} should be ignored");
+        }
+        for p in [
+            "src/main/kotlin/Utils.kt",
+            "src/main/kotlin/test/Utils.kt",
+            "src/commonMain/kotlin/Utils.kt",
+        ] {
+            assert!(!tool.is_file_ignored(Path::new(p)), "{p} should not be ignored");
+        }
+        remove_directory(id);
     }
 
     fn remove_directory(mutation_test_id: Uuid) {

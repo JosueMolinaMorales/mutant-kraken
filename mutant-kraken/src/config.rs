@@ -59,6 +59,17 @@ pub struct LoggingConfig {
 pub struct IgnoreConfig {
     pub ignore_files: Vec<String>,
     pub ignore_directories: Vec<String>,
+    /// Regexes matched against the full file path (with `/` separators).
+    #[serde(default = "default_ignore_paths")]
+    pub ignore_paths: Vec<String>,
+}
+
+fn default_ignore_paths() -> Vec<String> {
+    vec![
+        // Test source sets: src/test, src/androidTest, src/testFixtures and
+        // Kotlin multiplatform ones such as src/commonTest or src/jvmTest.
+        r#"(^|/)src/([A-Za-z0-9]*Test|test|testFixtures)/"#.to_string(),
+    ]
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
@@ -121,6 +132,7 @@ impl Default for IgnoreConfig {
                 ".idea".into(),
                 "gradle".into(),
             ],
+            ignore_paths: default_ignore_paths(),
         }
     }
 }
@@ -174,6 +186,7 @@ mod tests {
         let default_ignore = IgnoreConfig::default();
         assert_eq!(default_ignore.ignore_files.len(), 1);
         assert_eq!(default_ignore.ignore_directories.len(), 6);
+        assert_eq!(default_ignore.ignore_paths.len(), 1);
     }
 
     #[test]
@@ -243,6 +256,7 @@ mod tests {
             ignore: IgnoreConfig {
                 ignore_files: vec!["file1".into(), "file2".into()],
                 ignore_directories: vec!["dir1".into(), "dir2".into()],
+                ignore_paths: vec!["path1".into()],
             },
             threading: ThreadingConfig { max_threads: 42 },
             output: OutputConfig {

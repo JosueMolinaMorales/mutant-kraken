@@ -269,6 +269,12 @@ Accepts a list of regex
 
 By default it ignores all build directories
 
+#### ignore_paths
+
+Accepts a list of regex matched against the full file path (using `/` separators)
+
+If omitted, it defaults to ignoring test source sets: `src/test`, `src/testFixtures`, `src/androidTest` and any `src/<name>Test` (for example Kotlin multiplatform `src/commonTest`)
+
 ### Threading Configuration
 
 #### max_threads

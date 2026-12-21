@@ -10,6 +10,9 @@
             ".gradle",
             ".idea",
             "gradle"
+        ],
+        "ignore_paths": [
+            "(^|/)src/([A-Za-z0-9]*Test|test|testFixtures)/"
         ]
     },
     "threading": {                         
