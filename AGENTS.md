@@ -12,7 +12,7 @@ mutant-kraken is a mutation testing tool for Kotlin, written in Rust. It:
 4. Copies the project into a temp folder, drops each mutant in, and runs Gradle `assemble` then `test`.
 5. Reports each mutant as Killed, Survived, BuildFailed, Timeout or Failed, and gives a score.
 
-Only Gradle projects with a `gradlew` wrapper are supported. The user's source files are never edited in place.
+Only Gradle projects with a `gradlew` wrapper are supported (except `mutate --dry-run`, which stops after gathering mutants and never calls Gradle). The user's source files are never edited in place.
 
 ## Layout
 
@@ -83,6 +83,7 @@ These were fixed on purpose. Keep them and their tests:
 - On timeout the whole process group is killed, and child stdout and stderr are always drained.
 - Backups are keyed by path relative to the project root, not by file name (same-named files in different folders).
 - Ignored directory names are only matched below the project root, never against the user's parent folders.
+- `--dry-run` stops right after `generate_mutations_per_file`: no Gradle, no backups or temp copies, no `output.csv`, `report.html` or `mutation-report.json`. It must keep using the same gather step as a real run so ids match.
 - Mutated files keep the original line endings (CRLF stays CRLF) and the trailing newline. Mutations edit by byte range.
 - Line numbers in output are the real 1-based line of the mutation.
 - Unknown tree-sitter node kinds are skipped, not panicked on.

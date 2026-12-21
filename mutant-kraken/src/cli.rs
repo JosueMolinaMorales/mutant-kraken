@@ -53,6 +53,11 @@ pub struct MutationCommandConfig {
     /// and the exit code is 2. Overrides `general.threshold` in the config file.
     #[clap(long, value_parser = parse_threshold)]
     pub threshold: Option<f64>,
+    /// Find files and mutants, write `mutations/mutations.json` and the mutant files, then stop.
+    /// No Gradle, no build, no tests, no report. Prints the number of files, mutants per
+    /// operator and the seed. Needs no `gradlew`. `--threshold` is skipped.
+    #[clap(long)]
+    pub dry_run: bool,
 }
 
 /// Exit code when the mutation score is below the threshold.
@@ -80,6 +85,7 @@ impl Default for MutationCommandConfig {
                 .to_string(),
             seed: None,
             threshold: None,
+            dry_run: false,
         }
     }
 }
@@ -121,6 +127,7 @@ pub fn run_cli() {
                     .exit(),
             };
             _guard = setup_logging(&config.logging.log_level, mutate_config.path.clone());
+            let dry_run = mutate_config.dry_run;
             let threshold = mutate_config.threshold.or(config.general.threshold);
             let mut tool = mutate_tool_builder
                 .set_mutate_config(mutate_config)
@@ -155,7 +162,7 @@ pub fn run_cli() {
                         .exit();
                 }
             };
-            if check_threshold(score, threshold) == ThresholdVerdict::Fail {
+            if !dry_run && check_threshold(score, threshold) == ThresholdVerdict::Fail {
                 drop(_guard); // flush the log file, process::exit skips destructors
                 std::process::exit(EXIT_BELOW_THRESHOLD);
             }
@@ -225,6 +232,20 @@ mod tests {
     #[test]
     fn verify_cli_parse() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn dry_run_flag_parses() {
+        let on = Cli::try_parse_from(["mutant-kraken", "mutate", "--dry-run", "p"]).unwrap();
+        let Commands::Mutate(m) = on.command else {
+            panic!("expected mutate")
+        };
+        assert!(m.dry_run);
+        let off = Cli::try_parse_from(["mutant-kraken", "mutate"]).unwrap();
+        let Commands::Mutate(m) = off.command else {
+            panic!("expected mutate")
+        };
+        assert!(!m.dry_run);
     }
 
     #[test]
