@@ -14,7 +14,23 @@ pub struct MutantKrakenConfig {
     pub logging: LoggingConfig,
 }
 
-pub const DEFAULT_TEST_TIMEOUT_SECS: u64 = 120;
+/// Upper bound of the measured per-mutant test timeout, in seconds.
+pub const MAX_TEST_TIMEOUT_SECS: u64 = 120;
+/// Lower bound of the measured per-mutant test timeout, in seconds.
+pub const MIN_TEST_TIMEOUT_SECS: u64 = 20;
+/// The measured timeout is `baseline * TIMEOUT_FACTOR + TIMEOUT_SLACK_SECS`.
+pub const TIMEOUT_FACTOR: u32 = 3;
+pub const TIMEOUT_SLACK_SECS: u64 = 10;
+
+/// Per-mutant test timeout from the time of the baseline `gradlew test` run:
+/// `clamp(baseline * 3 + 10 s, 20 s, 120 s)`.
+pub fn adaptive_test_timeout(baseline: std::time::Duration) -> std::time::Duration {
+    use std::time::Duration;
+    (baseline * TIMEOUT_FACTOR + Duration::from_secs(TIMEOUT_SLACK_SECS)).clamp(
+        Duration::from_secs(MIN_TEST_TIMEOUT_SECS),
+        Duration::from_secs(MAX_TEST_TIMEOUT_SECS),
+    )
+}
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 #[serde(default)]
@@ -24,8 +40,9 @@ pub struct GeneralConfig {
     pub timeout: Option<u64>,
 
     /// Seconds to let one mutant's gradle test run before the whole gradle
-    /// process tree is killed and the mutant is marked Timeout. Default 120.
-    pub test_timeout_secs: u64,
+    /// process tree is killed and the mutant is marked Timeout. When unset, it is
+    /// measured from the baseline test run (see `adaptive_test_timeout`).
+    pub test_timeout_secs: Option<u64>,
 
     pub operators: Vec<MutationOperators>,
 
@@ -66,7 +83,7 @@ impl Default for GeneralConfig {
         use MutationOperators::*;
         Self {
             timeout: None,
-            test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
+            test_timeout_secs: None,
             build_threads: default_build_threads(),
             seed: None,
             threshold: None,
@@ -216,7 +233,7 @@ mod tests {
     fn test_default_general_config() {
         let default_general = GeneralConfig::default();
         assert_eq!(default_general.timeout, None);
-        assert_eq!(default_general.test_timeout_secs, 120);
+        assert_eq!(default_general.test_timeout_secs, None);
         assert_eq!(
             default_general.operators,
             vec![
@@ -333,7 +350,7 @@ mod tests {
         let config = MutantKrakenConfig {
             general: GeneralConfig {
                 timeout: Some(10),
-                test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
+                test_timeout_secs: None,
                 build_threads: 3,
                 seed: Some(5),
                 threshold: Some(75.0),
@@ -456,5 +473,28 @@ mod tests {
                 FunctionalReplacementOperator,
             ]
         );
+    }
+
+    #[test]
+    fn test_adaptive_test_timeout_formula_and_clamp() {
+        use std::time::Duration;
+        let t = |s: u64| adaptive_test_timeout(Duration::from_secs(s)).as_secs();
+        assert_eq!(t(0), 20); // 10 s, clamped up
+        assert_eq!(t(3), 20); // 19 s, clamped up
+        assert_eq!(t(10), 40); // 10 * 3 + 10
+        assert_eq!(t(36), 118); // just under the cap
+        assert_eq!(t(37), 120); // 121 s, clamped down
+        assert_eq!(t(1000), 120);
+    }
+
+    #[test]
+    fn test_test_timeout_absent_and_present() {
+        let absent: GeneralConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.test_timeout_secs, None);
+        let null: GeneralConfig = serde_json::from_str(r#"{"test_timeout_secs": null}"#).unwrap();
+        assert_eq!(null.test_timeout_secs, None);
+        // An old config with a plain number still loads.
+        let set: GeneralConfig = serde_json::from_str(r#"{"test_timeout_secs": 45}"#).unwrap();
+        assert_eq!(set.test_timeout_secs, Some(45));
     }
 }

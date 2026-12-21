@@ -103,7 +103,7 @@ These were fixed on purpose. Keep them and their tests:
 | Key | Meaning |
 |---|---|
 | `general.timeout` | Optional cap in seconds for the whole run. |
-| `general.test_timeout_secs` | Per-mutant test timeout. |
+| `general.test_timeout_secs` | Per-mutant test timeout. Optional. When unset: `clamp(baseline gradlew test time * 3 + 10 s, 20 s, 120 s)`. When set: used as is. |
 | `general.operators` | Operators to run. Empty means all. |
 | `general.build_threads` | Parallel Gradle builds. Default min(4, cores/2), at least 1. |
 | `general.seed` | Seed for random choices. `--seed` overrides it. Unset means a random seed, printed at the start. |

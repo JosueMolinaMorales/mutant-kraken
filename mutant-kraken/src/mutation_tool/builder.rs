@@ -131,7 +131,7 @@ mod tests {
         let general_config = MutantKrakenConfig {
             general: GeneralConfig {
                 timeout: Some(10),
-                test_timeout_secs: 120,
+                test_timeout_secs: Some(120),
                 operators: vec![
                     MutationOperators::AssignmentReplacementOperator,
                     MutationOperators::UnaryRemovalOperator,

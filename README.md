@@ -257,7 +257,7 @@ By default, timeout is not set
 
 #### test_timeout_secs
 
-How many seconds one mutant's Gradle test run may take before it is stopped. On expiry the whole Gradle process tree (wrapper, daemon, test JVM) is killed and the mutant is marked `Timeout`. Default: `120`.
+How many seconds one mutant's Gradle test run may take before it is stopped. On expiry the whole Gradle process tree (wrapper, daemon, test JVM) is killed and the mutant is marked `Timeout`. When not set, the timeout is measured: the pre-flight `gradlew test` run is timed and the limit is `clamp(baseline * 3 + 10 s, 20 s, 120 s)`. The chosen value and whether it was measured or configured are printed and logged. A number you set is used as is.
 
 A mutant is `Killed` only if a test failed (a `<failure>` or `<error>` in `build/test-results/test/*.xml`). Any other non-zero Gradle exit (out of memory, a daemon crash, "No tests found") is marked `Failed`.
 

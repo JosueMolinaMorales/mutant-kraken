@@ -12,7 +12,7 @@ use regex::Regex;
 use cli_table::{Table, WithTitle};
 
 use crate::cli::MutationCommandConfig;
-use crate::config::MutantKrakenConfig;
+use crate::config::{adaptive_test_timeout, MutantKrakenConfig};
 use crate::error::{self, MutantKrakenError, Result};
 use crate::mutation_tool::{
     mutation::{format_score, mutation_score, FileMutations, Mutation, MutationResult},
@@ -384,7 +384,7 @@ impl MutationTool {
         &mut self,
         file_mutations: &HashMap<String, FileMutations>,
     ) -> Result<Vec<Mutation>> {
-        self.gradle_checks()?;
+        let test_timeout = self.gradle_checks()?;
 
         // Get total number of mutations
         let num_mutations = file_mutations
@@ -406,7 +406,6 @@ impl MutationTool {
         let path = Arc::new(self.mutate_config.path.clone());
         let mutation_dir = Arc::new(self.mutation_dir.clone());
         let backup_dir = Arc::new(self.backup_dir.clone());
-        let test_timeout = Duration::from_secs(self.mutantkraken_config.general.test_timeout_secs);
         let thread_pool = rayon::ThreadPoolBuilder::new()
             .num_threads(chunks.len())
             .build()
@@ -490,19 +489,43 @@ impl MutationTool {
             .collect()
     }
 
-    fn gradle_checks(&mut self) -> Result<()> {
+    /// Returns the per-mutant test timeout: `general.test_timeout_secs` when set, else
+    /// measured from the time of the baseline `gradlew test` run.
+    fn gradle_checks(&mut self) -> Result<Duration> {
         let path = PathBuf::from(&self.mutate_config.path);
         if !gradle::build_project_success(&path)? {
             return Err(MutantKrakenError::Error(
                 "Project does not build successfully. Please fix the errors and try again.".into(),
             ));
         }
+        let start = Instant::now();
         if !gradle::project_tests_pass(&path)? {
             return Err(MutantKrakenError::Error(
                 "Project tests do not pass. Please fix the errors and try again.".into(),
             ));
         }
-        Ok(())
+        let baseline = start.elapsed();
+        let (timeout, source) = match self.mutantkraken_config.general.test_timeout_secs {
+            Some(secs) => (Duration::from_secs(secs), "configured".to_string()),
+            None => (
+                adaptive_test_timeout(baseline),
+                format!(
+                    "measured from a {:.1}s baseline test run",
+                    baseline.as_secs_f64()
+                ),
+            ),
+        };
+        println!(
+            "Per-mutant test timeout: {}s ({})",
+            timeout.as_secs(),
+            source
+        );
+        tracing::info!(
+            "Per-mutant test timeout: {}s ({})",
+            timeout.as_secs(),
+            source
+        );
+        Ok(timeout)
     }
 
     /// Generates mutations for each file in the given `file_mutations` HashMap.
