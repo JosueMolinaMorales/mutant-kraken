@@ -10,9 +10,13 @@ fn test_tool_runs_correctly() {
         MutationOperators::ArithmeticReplacementOperator,
         MutationOperators::AssignmentReplacementOperator,
     ];
+    // Run in a temp copy so the checkout stays clean and parallel runs don't collide
+    let tmp = tempfile::tempdir().unwrap();
+    let demo = tmp.path().join("demo");
+    copy_dir(Path::new("tests/kotlin-test-projects/demo"), &demo);
     // Create or replace the config file
     fs::write(
-        "tests/kotlin-test-projects/demo/mutantkraken.config.json",
+        demo.join("mutantkraken.config.json"),
         serde_json::to_string(&config).unwrap(),
     )
     .unwrap();
@@ -20,12 +24,12 @@ fn test_tool_runs_correctly() {
     let mut cmd = Command::cargo_bin("mutant-kraken").expect("Could not find mutant-kraken binary");
 
     // Create command
-    cmd.arg("mutate").arg("tests/kotlin-test-projects/demo");
+    cmd.arg("mutate").arg(&demo);
 
     // Assert that the command runs successfully
     cmd.assert().success();
 
-    let dir_path = Path::new("tests/kotlin-test-projects/demo/mutant-kraken-dist");
+    let dir_path = demo.join("mutant-kraken-dist");
     // Assert that mutant-kraken-dist was created
     assert!(dir_path.exists());
     // Assert that the backups directory was created and that the backup file exists
@@ -35,7 +39,7 @@ fn test_tool_runs_correctly() {
     // Backups mirror the project layout (keyed by relative path), so count recursively
     let backup_files = count_files(&backup_path);
     // Get the files in the mutations directory
-    let real_files = fs::read_dir("tests/kotlin-test-projects/demo/src/main/kotlin").unwrap();
+    let real_files = fs::read_dir(demo.join("src/main/kotlin")).unwrap();
     // Assert that the number of files in the backups directory is the same as the number of files in the mutations directory
     assert_eq!(backup_files, real_files.count());
 
@@ -62,4 +66,18 @@ fn count_files(dir: &Path) -> usize {
         .map(|e| e.unwrap().path())
         .map(|p| if p.is_dir() { count_files(&p) } else { 1 })
         .sum()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            // fs::copy keeps the permissions, so gradlew stays executable
+            fs::copy(e.path(), dest).unwrap();
+        }
+    }
 }
