@@ -93,7 +93,12 @@ pub fn run_cli() {
 
     match args.command {
         Commands::Mutate(mutate_config) => {
-            let config = MutantKrakenConfig::load_config(mutate_config.path.clone());
+            let config = match MutantKrakenConfig::load_config(mutate_config.path.clone()) {
+                Ok(config) => config,
+                Err(e) => Cli::command()
+                    .error(clap::error::ErrorKind::Io, e.to_string())
+                    .exit(),
+            };
             _guard = setup_logging(&config.logging.log_level, mutate_config.path.clone());
             let mut tool = mutate_tool_builder
                 .set_mutate_config(mutate_config)
