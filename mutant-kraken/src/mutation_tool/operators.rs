@@ -153,6 +153,7 @@ impl MutationOperators {
             }
             MutationOperators::LiteralChangeOperator => vec![
                 KotlinTypes::IntegerLiteral,
+                KotlinTypes::HexLiteral,
                 KotlinTypes::StringLiteral,
                 KotlinTypes::BooleanLiteral,
                 KotlinTypes::LongLiteral,
@@ -207,6 +208,7 @@ impl MutationOperators {
             }
             MutationOperators::LiteralChangeOperator => vec![
                 KotlinTypes::IntegerLiteral,
+                KotlinTypes::HexLiteral,
                 KotlinTypes::StringLiteral,
                 KotlinTypes::BooleanLiteral,
                 KotlinTypes::LongLiteral,
@@ -347,8 +349,18 @@ impl MutationOperators {
             }
             MutationOperators::ElvisLiteralChangeOperator
             | MutationOperators::LiteralChangeOperator => {
-                if let Some(parent_node) = root_node.parent() {
-                    self.mutate_literal(&parent_node, &mut mutations_made, file_name)
+                if matches!(self, MutationOperators::ElvisLiteralChangeOperator) {
+                    // root_node is `?:`; the literal is the last child of the elvis expression
+                    if let Some(parent_node) = root_node.parent() {
+                        if let Some(rhs) =
+                            parent_node.child(parent_node.child_count().saturating_sub(1))
+                        {
+                            self.mutate_literal(&rhs, &mut mutations_made, file_name)
+                        }
+                    }
+                } else {
+                    // root_node is the literal itself
+                    self.mutate_literal(root_node, &mut mutations_made, file_name)
                 }
             }
             MutationOperators::ExceptionChangeOperator => {
@@ -603,38 +615,32 @@ impl MutationOperators {
 
     fn mutate_literal(
         &self,
-        root_node: &tree_sitter::Node,
+        node: &tree_sitter::Node,
         mutations_made: &mut Vec<Mutation>,
         file_name: &str,
     ) {
         let file = fs::read(file_name).expect("Failed to read file");
         let file = file.as_slice();
-        let children = root_node
-            .children(&mut root_node.walk())
-            .collect::<Vec<tree_sitter::Node>>();
-        let node = match children.iter().last() {
-            Some(node) => node,
-            None => root_node,
-        };
 
         let Ok(child_type) = KotlinTypes::new(node.kind()) else {
             return;
         };
         // Change the literal to a different literal
-        let mut val = node.utf8_text(file).unwrap();
+        let val = node.utf8_text(file).unwrap();
         match child_type {
-            KotlinTypes::IntegerLiteral => {
-                let val = val.replace('_', "").parse::<i32>();
-                if val.is_err() {
+            KotlinTypes::IntegerLiteral | KotlinTypes::HexLiteral => {
+                // `10L` parses as long_literal(integer_literal, "L"); the parent handles it
+                if node.parent().is_some_and(|p| p.kind() == "long_literal") {
                     return;
                 }
-                let val = val.unwrap();
-                // Change the value and create a mutation
-                let mutated_val = generate_random_literal(val, i32::MIN, i32::MAX);
+                let Some(mutated_val) = mutate_integer_text(val, false) else {
+                    tracing::debug!("Skipping integer literal `{val}`: unsupported form");
+                    return;
+                };
                 let mutation = Mutation::new(
                     node.start_byte(),
                     node.end_byte(),
-                    mutated_val.to_string(),
+                    mutated_val,
                     val.to_string(),
                     node.start_position().row + 1,
                     self.clone(),
@@ -643,9 +649,12 @@ impl MutationOperators {
                 mutations_made.push(mutation);
             }
             KotlinTypes::PrefixExpression => {
-                // In this case, we need to see the type of the prefix expression, so we need to
-                // Recurse down to the literal
-                self.mutate_literal(node, mutations_made, file_name)
+                // Elvis operator: the right-hand side can be `-1`. Recurse to the literal.
+                if let Some(inner) = node.child(node.child_count().saturating_sub(1)) {
+                    if inner.id() != node.id() {
+                        self.mutate_literal(&inner, mutations_made, file_name)
+                    }
+                }
             }
             KotlinTypes::StringLiteral => {
                 // Replace the string with a different string
@@ -679,23 +688,14 @@ impl MutationOperators {
                 mutations_made.push(mutation);
             }
             KotlinTypes::LongLiteral => {
-                // Need to strip off the l at the end
-                if val.ends_with('L') {
-                    val = val.strip_suffix('L').unwrap();
-                }
-
-                let val = val.replace('_', "").parse::<i64>();
-                if val.is_err() {
+                let Some(mutated_val) = mutate_integer_text(val, true) else {
+                    tracing::debug!("Skipping long literal `{val}`: unsupported form");
                     return;
-                }
-                let val = val.unwrap();
-                // Change the value and create a mutation
-                let mutated_val = generate_random_literal(val, i64::MIN, i64::MAX);
-
+                };
                 let mutation = Mutation::new(
                     node.start_byte(),
                     node.end_byte(),
-                    mutated_val.to_string(),
+                    mutated_val,
                     val.to_string(),
                     node.start_position().row + 1,
                     self.clone(),
@@ -704,27 +704,19 @@ impl MutationOperators {
                 mutations_made.push(mutation);
             }
             KotlinTypes::RealLiteral => {
-                // Need to strip off the f at the end
-                if val.ends_with('f') {
-                    val = val.strip_suffix('f').unwrap();
-                }
-                let val = val.parse::<f32>();
-                if val.is_err() {
+                let Some(mutated_val) = mutate_real_text(val) else {
+                    tracing::debug!("Skipping real literal `{val}`: unsupported form");
                     return;
-                }
-                let val = val.unwrap();
-                // Change the value and create a mutation
-                let mutated_val = generate_random_literal(val, 0.0, 1.0);
+                };
                 let mutation = Mutation::new(
                     node.start_byte(),
                     node.end_byte(),
-                    mutated_val.to_string(),
+                    mutated_val,
                     val.to_string(),
                     node.start_position().row + 1,
                     self.clone(),
                     file_name.to_string(),
                 );
-
                 mutations_made.push(mutation);
             }
             KotlinTypes::CharacterLiteral => {
@@ -758,6 +750,55 @@ impl MutationOperators {
             _ => {}
         }
     }
+}
+
+/// Mutates the text of an integer (or, with `is_long`, long) literal, keeping its form:
+/// `L` suffix, `0x`/`0b` prefix and digit case. Underscores are dropped. Returns None to skip.
+/// Mutated values are non-negative, so they never combine with a preceding `-` into `--`.
+fn mutate_integer_text(text: &str, is_long: bool) -> Option<String> {
+    let mut digits = text.replace('_', "");
+    let suffix = if is_long {
+        digits = digits.strip_suffix('L')?.to_string();
+        "L"
+    } else {
+        ""
+    };
+    let (prefix, radix) = match digits.get(..2) {
+        Some("0x") | Some("0X") => (digits[..2].to_string(), 16),
+        Some("0b") | Some("0B") => (digits[..2].to_string(), 2),
+        _ => (String::new(), 10),
+    };
+    let body = &digits[prefix.len()..];
+    let mutated = if is_long {
+        let v = i64::from_str_radix(body, radix).ok()?;
+        format_radix(generate_random_literal(v, 0, i64::MAX) as u64, radix, body)
+    } else {
+        let v = i32::from_str_radix(body, radix).ok()?;
+        format_radix(generate_random_literal(v, 0, i32::MAX) as u64, radix, body)
+    };
+    Some(format!("{prefix}{mutated}{suffix}"))
+}
+
+fn format_radix(v: u64, radix: u32, original_body: &str) -> String {
+    match radix {
+        16 if original_body.chars().any(|c| c.is_ascii_lowercase()) => format!("{v:x}"),
+        16 => format!("{v:X}"),
+        2 => format!("{v:b}"),
+        _ => v.to_string(),
+    }
+}
+
+/// Mutates a float/double literal text, keeping an `f`/`F` suffix. Always prints a
+/// `.` or exponent so the result does not turn into an integer literal.
+fn mutate_real_text(text: &str) -> Option<String> {
+    let cleaned = text.replace('_', "");
+    let (body, suffix) = match cleaned.strip_suffix(['f', 'F']) {
+        Some(b) => (b.to_string(), &cleaned[cleaned.len() - 1..]),
+        None => (cleaned.clone(), ""),
+    };
+    let v = body.parse::<f32>().ok()?;
+    let mutated = generate_random_literal(v, 0.0f32, 1.0f32);
+    Some(format!("{mutated:?}{suffix}"))
 }
 
 fn generate_random_literal<T>(original_literal: T, min: T, max: T) -> T
@@ -1061,6 +1102,67 @@ mod tests {
         for mutation in mutations_made {
             assert_ne!(mutation.old_op, mutation.new_op);
         }
+    }
+
+    /// Runs LiteralChangeOperator on `code` (via a temp file) and returns (old, new, mutated source).
+    fn literal_mutants(name: &str, code: &str) -> Vec<(String, String, String)> {
+        let path = temp_dir().join(name);
+        fs::write(&path, code).unwrap();
+        let tree = get_ast(code);
+        let root = tree.root_node();
+        let mut mutations = Vec::new();
+        MutationOperators::LiteralChangeOperator.mutate(
+            root,
+            &mut root.walk(),
+            None,
+            &mut mutations,
+            &path.to_str().unwrap().to_string(),
+        );
+        mutations
+            .iter()
+            .map(|m| {
+                let mut bytes = code.as_bytes().to_vec();
+                bytes.splice(m.start_byte..m.end_byte, m.new_op.bytes());
+                (
+                    m.old_op.clone(),
+                    m.new_op.clone(),
+                    String::from_utf8(bytes).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_literal_change_one_mutant_per_literal() {
+        // K-11: `1` used to be skipped and `2` mutated twice.
+        let m = literal_mutants("lit_binary.kt", "val x = 1 + 2\n");
+        assert_eq!(m.len(), 2);
+        let mut olds: Vec<_> = m.iter().map(|m| m.0.as_str()).collect();
+        olds.sort();
+        assert_eq!(olds, ["1", "2"]);
+    }
+
+    #[test]
+    fn test_literal_change_keeps_suffixes_and_hex() {
+        for (code, suffix) in [
+            ("val x = 1.5f\n", "f"),
+            ("val x = 1.5F\n", "F"),
+            ("val x = 10L\n", "L"),
+        ] {
+            let m = literal_mutants("lit_suffix.kt", code);
+            assert_eq!(m.len(), 1, "{code}");
+            assert!(m[0].1.ends_with(suffix), "{code} -> {}", m[0].1);
+            assert_ne!(m[0].0, m[0].1);
+        }
+        let m = literal_mutants("lit_float.kt", "val x = 1.5f\n");
+        assert!(m[0].1.contains('.') || m[0].1.contains('e'), "{}", m[0].1);
+        let m = literal_mutants("lit_hex.kt", "val x = 0xFF\n");
+        assert_eq!(m.len(), 1);
+        assert!(m[0].1.starts_with("0x"), "{}", m[0].1);
+        assert_ne!(m[0].1, "0xFF");
+        let m = literal_mutants("lit_under.kt", "val x = 1_000\n");
+        assert_eq!(m.len(), 1);
+        assert!(!m[0].1.contains('_'));
     }
 
     #[test]
