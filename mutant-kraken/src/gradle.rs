@@ -15,7 +15,6 @@ use crate::{
 #[derive(PartialEq, Eq)]
 pub enum GradleCommand<'a> {
     Assemble,
-    Clean,
     Test(Option<&'a str>),
 }
 
@@ -23,7 +22,6 @@ impl<'a> ToString for GradleCommand<'a> {
     fn to_string(&self) -> String {
         match *self {
             GradleCommand::Assemble => "assemble".to_string(),
-            GradleCommand::Clean => "clean".to_string(),
             GradleCommand::Test(_) => "test".to_string(),
         }
     }
@@ -57,13 +55,11 @@ pub fn run(
             "gradlew does not exist at the root of this project".into(),
         ));
     }
-    // Run Clean Build
-    build_gradle_command(config_path, GradleCommand::Clean)?
-        .wait()
-        .map_err(|e| MutantKrakenError::Error(format!("Failed to run gradle command: {}", e)))?;
-
     // Copy the mutated file to the original file
-    fs::copy(mutated_file_path, original_file_path)?;
+    // Write the bytes rather than fs::copy: copy can keep the source mtime (clonefile on
+    // macOS), and Gradle treats a file with the same size and mtime as unchanged. With no
+    // `clean` per mutant, that would skip recompiling the mutant.
+    fs::write(original_file_path, fs::read(mutated_file_path)?)?;
 
     // Compile the project first, skip if compilation fails
     let res = build_gradle_command(config_path, GradleCommand::Assemble)?
@@ -143,9 +139,7 @@ fn gradle_args(command: &GradleCommand) -> Vec<String> {
     if let GradleCommand::Test(Some(filter)) = command {
         args.append(&mut ["--tests".to_string(), format!("{}Test", filter)].to_vec())
     }
-    if *command != GradleCommand::Clean {
-        args.append(&mut ["--parallel".to_string(), "--quiet".to_string()].to_vec());
-    }
+    args.append(&mut ["--parallel".to_string(), "--quiet".to_string()].to_vec());
     args
 }
 
@@ -180,6 +174,25 @@ mod test {
             .expect("--tests missing");
         assert_eq!(args[i + 1], "CalculatorTest");
         assert!(args.contains(&"test".to_string()));
+    }
+
+    /// No `clean` per mutant (it throws away incremental compile), but the
+    /// separate assemble step stays so a compile error is BuildFailed, not Killed.
+    #[test]
+    fn test_mutant_run_commands_have_no_clean_and_assemble_before_test() {
+        let tasks: Vec<String> = [
+            GradleCommand::Assemble,
+            GradleCommand::Test(Some("Calculator")),
+        ]
+        .iter()
+        .map(|c| {
+            gradle_args(c)
+                .into_iter()
+                .find(|a| !a.starts_with('/') && a != "gradlew.bat")
+                .unwrap()
+        })
+        .collect();
+        assert_eq!(tasks, ["assemble", "test"]);
     }
 
     #[test]
