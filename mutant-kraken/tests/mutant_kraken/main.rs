@@ -32,11 +32,12 @@ fn test_tool_runs_correctly() {
     let backup_path = dir_path.join("backups");
     assert!(backup_path.exists());
     // Get the files in the backups directory
-    let backup_files = fs::read_dir(backup_path).unwrap();
+    // Backups mirror the project layout (keyed by relative path), so count recursively
+    let backup_files = count_files(&backup_path);
     // Get the files in the mutations directory
     let real_files = fs::read_dir("tests/kotlin-test-projects/demo/src/main/kotlin").unwrap();
     // Assert that the number of files in the backups directory is the same as the number of files in the mutations directory
-    assert_eq!(backup_files.count(), real_files.count());
+    assert_eq!(backup_files, real_files.count());
 
     // Assert that the logs directory was created and that the log file exists
     let log_path = dir_path.join("logs");
@@ -53,4 +54,12 @@ fn test_tool_runs_correctly() {
     // Assert that the report.html file was created
     let report_path = dir_path.join("report.html");
     assert!(report_path.exists());
+}
+
+fn count_files(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .map(|p| if p.is_dir() { count_files(&p) } else { 1 })
+        .sum()
 }

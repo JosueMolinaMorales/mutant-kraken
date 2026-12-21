@@ -293,12 +293,14 @@ impl MutationTool {
         // Make Copies of all files
         for (file_name, _) in file_mutations.iter() {
             let original_file_path = Path::new(file_name).to_path_buf();
-            let original_file_name = original_file_path
-                .file_name()
-                .ok_or(MutantKrakenError::MutationBuildTestError)?
-                .to_str()
-                .ok_or(MutantKrakenError::MutationBuildTestError)?;
-            let backup_path = self.backup_dir.join(original_file_name);
+            let backup_path = backup_path_for(
+                &self.backup_dir,
+                Path::new(&self.mutate_config.path),
+                &original_file_path,
+            )?;
+            if let Some(parent) = backup_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
             // Save a copy of the original file
             fs::copy(&original_file_path, &backup_path)?;
         }
@@ -394,13 +396,7 @@ impl MutationTool {
                             tracing::error!("An error occurred building and testing: {}", err);
                             mutation.result = MutationResult::BuildFailed;
                         }
-                        let backup_path = backup_dir.join(
-                            Path::new(&file_name)
-                                .file_name()
-                                .expect("Failed to convert file name to string")
-                                .to_str()
-                                .expect("Failed to convert file name to string"),
-                        );
+                        let backup_path = backup_dir.join(file_name);
                         // Restore original file
                         fs::copy(backup_path, &original_file_path)
                             .expect("Failed to restore original file");
@@ -714,6 +710,15 @@ fn create_temp_directory(dir: PathBuf, temp_dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Backups mirror the project layout, keyed by path relative to the project root,
+/// so same-named files in different packages do not overwrite each other.
+fn backup_path_for(backup_dir: &Path, project_root: &Path, file: &Path) -> Result<PathBuf> {
+    let relative = file
+        .strip_prefix(project_root)
+        .map_err(|_| MutantKrakenError::MutationBuildTestError)?;
+    Ok(backup_dir.join(relative))
 }
 
 fn create_mutation_chucks(file_mutations: &HashMap<String, FileMutations>) -> Vec<Vec<Mutation>> {
@@ -1193,6 +1198,38 @@ mod tests {
             vec![MutationOperators::FunctionalReplacementOperator],
         );
         assert_all_mutations_are_correct(&mut mutator, mutation_test_id, output_directory);
+    }
+
+    #[test]
+    fn test_copy_files_keeps_same_named_files_apart() {
+        let (id, output_directory) = create_temp_directory("fun a() {}");
+        let root = format!("./{}", id);
+        let (a, b) = (
+            format!("{}/a/Utils.kt", root),
+            format!("{}/b/Utils.kt", root),
+        );
+        fs::create_dir_all(format!("{}/a", root)).unwrap();
+        fs::create_dir_all(format!("{}/b", root)).unwrap();
+        fs::write(&a, "package a").unwrap();
+        fs::write(&b, "package b").unwrap();
+        let mutator = create_mutator_with_specific_operators(
+            id,
+            output_directory,
+            vec![MutationOperators::FunctionalReplacementOperator],
+        );
+        let file_mutations: HashMap<String, FileMutations> = [&a, &b]
+            .iter()
+            .map(|f| (f.to_string(), FileMutations { mutations: vec![] }))
+            .collect();
+
+        mutator.copy_files(&file_mutations).unwrap();
+
+        let root_path = Path::new(&mutator.mutate_config.path);
+        for (src, want) in [(&a, "package a"), (&b, "package b")] {
+            let backup = backup_path_for(&mutator.backup_dir, root_path, Path::new(src)).unwrap();
+            assert_eq!(fs::read_to_string(backup).unwrap(), want);
+        }
+        remove_directory(id);
     }
 
     #[test]
