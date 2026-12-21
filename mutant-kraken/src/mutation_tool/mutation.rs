@@ -182,9 +182,9 @@ pub fn mutation_score<'a>(results: impl IntoIterator<Item = &'a MutationResult>)
     (scorable > 0).then(|| detected as f32 / scorable as f32 * 100.0)
 }
 
-/// Formats a score as `"87.5%"`, or `"n/a"` when there is none.
+/// Formats a score with one decimal, as `"87.5%"`, or `"n/a"` when there is none.
 pub fn format_score(score: Option<f32>) -> String {
-    score.map_or_else(|| "n/a".to_string(), |s| format!("{s}%"))
+    score.map_or_else(|| "n/a".to_string(), |s| format!("{s:.1}%"))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -289,7 +289,9 @@ mod tests {
         // detected = 2 killed + 1 timeout, survived = 1, others ignored
         let r = [Killed, Killed, Timeout, Survived, BuildFailed, Failed];
         assert_eq!(mutation_score(&r), Some(75.0));
-        assert_eq!(format_score(mutation_score(&r)), "75%");
+        assert_eq!(format_score(mutation_score(&r)), "75.0%");
+        // 25 of 29 is 86.206894 as an f32. It must print with one decimal.
+        assert_eq!(format_score(Some(25.0 / 29.0 * 100.0)), "86.2%");
     }
 
     #[test]

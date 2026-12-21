@@ -72,7 +72,7 @@ fn mutant_json(source: &str, m: &Mutation) -> Value {
 
 /// Builds the report. `read` returns the original text of a file by the path stored in the
 /// mutation. Files that cannot be read are left out.
-fn build_report(
+pub(crate) fn build_report(
     project_root: &Path,
     mutations: &[Mutation],
     (high, low): (u32, u32),
@@ -106,17 +106,21 @@ fn build_report(
     })
 }
 
-/// Writes `<output_dir>/mutation-report.json`.
-pub fn write_report(
+/// The report for a finished run, reading the sources from disk. `mutation-report.json` and
+/// `report.html` are both written from this one value.
+pub fn report_for_run(
     project_root: &Path,
-    output_dir: &Path,
     mutations: &[Mutation],
     threshold: Option<f64>,
-) -> Result<()> {
-    let report = build_report(project_root, mutations, thresholds(threshold), |p| {
+) -> Value {
+    build_report(project_root, mutations, thresholds(threshold), |p| {
         std::fs::read_to_string(p).ok()
-    });
-    let text = serde_json::to_string_pretty(&report).map_err(|e| {
+    })
+}
+
+/// Writes `<output_dir>/mutation-report.json`.
+pub fn write_report(output_dir: &Path, report: &Value) -> Result<()> {
+    let text = serde_json::to_string_pretty(report).map_err(|e| {
         MutantKrakenError::Error(format!("Error while building Stryker report: {e}"))
     })?;
     std::fs::write(output_dir.join("mutation-report.json"), text).map_err(|e| {
