@@ -24,8 +24,6 @@ use crate::{gradle, html_gen};
 
 use super::MutationToolBuilder;
 
-const MAX_BUILD_THREADS: f32 = 5f32;
-
 pub struct MutationTool {
     parser: Arc<Mutex<tree_sitter::Parser>>,
     pub mutate_config: MutationCommandConfig,
@@ -329,7 +327,10 @@ impl MutationTool {
         self.copy_files(file_mutations)?;
 
         // Merge all mutants into one vector
-        let mut chunks = create_mutation_chucks(file_mutations);
+        let mut chunks = create_mutation_chucks(
+            file_mutations,
+            self.mutantkraken_config.general.build_threads,
+        );
 
         // Set up threading
         let path = Arc::new(self.mutate_config.path.clone());
@@ -340,6 +341,7 @@ impl MutationTool {
             .num_threads(chunks.len())
             .build()
             .map_err(|e| MutantKrakenError::Error(e.to_string()))?;
+        let skip_dirs = self.copy_skip_dirs();
         thread_pool.scope(|s| {
             for chunck in chunks.iter_mut() {
                 // Create unique temp directory
@@ -357,7 +359,8 @@ impl MutationTool {
                     }
                 }
                 fs::create_dir_all(&td).expect("Failed to create temp directory");
-                create_temp_directory(dir, &td).expect("Failed to create temp directory");
+                create_temp_directory(dir, &td, &skip_dirs)
+                    .expect("Failed to create temp directory");
                 // Run gradle build and tests in parallel
                 let path = path.clone();
                 let mutation_dir = mutation_dir.clone();
@@ -412,6 +415,19 @@ impl MutationTool {
             );
         }
         Ok(chunks.into_iter().flatten().collect())
+    }
+
+    /// Directory names to leave out of build copies: the configured
+    /// `ignore_directories`, except `gradle`, which holds the wrapper jar the
+    /// build needs (it is in the default ignore list to skip mutating it).
+    fn copy_skip_dirs(&self) -> Vec<String> {
+        self.mutantkraken_config
+            .ignore
+            .ignore_directories
+            .iter()
+            .filter(|d| d.as_str() != "gradle")
+            .cloned()
+            .collect()
     }
 
     fn gradle_checks(&mut self) -> Result<()> {
@@ -667,44 +683,43 @@ impl MutationTool {
     }
 }
 
-/// Recursively creates a temporary directory and copies all files from the given directory into it,
-/// excluding the "mutant-kraken-dist" folder. If a file is named "gradlew" or "gradlew.bat", it is copied
-/// to the temporary directory with the same permissions. All other files are written to the temporary
-/// directory with their original contents.
-///
-/// # Arguments
-///
-/// * `dir` - The directory to copy files from.
-/// * `temp_dir` - The temporary directory to create and copy files into.
-///
-/// # Returns
-///
-/// Returns `Ok(())` if the operation is successful, or an error if any file operations fail.
-fn create_temp_directory(dir: PathBuf, temp_dir: &Path) -> Result<()> {
+/// Directories never copied into a build copy: VCS data, Gradle caches and
+/// outputs, and our own output folder.
+const COPY_SKIP_DIRS: [&str; 5] = [".git", ".gradle", "build", "out", "mutant-kraken-dist"];
+
+/// Recursively copies `dir` into `temp_dir`, skipping `COPY_SKIP_DIRS` and `extra_skip`.
+/// `gradlew` and `gradlew.bat` are copied with `fs::copy` to keep their permissions.
+/// Symlinked directories are never followed (that could loop forever): they are
+/// skipped and logged. Symlinked files are copied as regular files.
+fn create_temp_directory(dir: PathBuf, temp_dir: &Path, extra_skip: &[String]) -> Result<()> {
     for entry in dir.read_dir()? {
-        let path = entry?.path();
+        let entry = entry?;
+        let path = entry.path();
         let file_name = path
             .file_name()
             .ok_or(MutantKrakenError::ConversionError)?
             .to_str()
             .ok_or(MutantKrakenError::ConversionError)?;
-        // Ignore the mutant-kraken-dist folder
-        // We can add to this to ignore more things.
-        if file_name == "mutant-kraken-dist" {
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() && path.is_dir() {
+            tracing::warn!("Not copying symlinked directory {}", path.display());
             continue;
         }
-        if path.is_dir() {
+        if file_type.is_dir() {
+            if COPY_SKIP_DIRS.contains(&file_name) || extra_skip.iter().any(|d| d == file_name) {
+                continue;
+            }
             let temp_dir = temp_dir.join(file_name);
             fs::create_dir(&temp_dir)?;
-            create_temp_directory(path, &temp_dir)?;
+            create_temp_directory(path, &temp_dir, extra_skip)?;
+        } else if path.is_file() {
+            // fs::copy keeps permissions and follows symlinks to files
+            fs::copy(&path, temp_dir.join(file_name))?;
         } else {
-            let file_contents = fs::read(&path)?;
-            if file_name == "gradlew" || file_name == "gradlew.bat" {
-                // We copy here so that we keep the same permissions
-                fs::copy(&path, temp_dir.join(file_name))?;
-            } else {
-                fs::write(temp_dir.join(file_name), file_contents)?;
-            }
+            tracing::warn!(
+                "Not copying {} (broken symlink or special file)",
+                path.display()
+            );
         }
     }
     Ok(())
@@ -719,7 +734,10 @@ fn backup_path_for(backup_dir: &Path, project_root: &Path, file: &Path) -> Resul
     Ok(backup_dir.join(relative))
 }
 
-fn create_mutation_chucks(file_mutations: &HashMap<String, FileMutations>) -> Vec<Vec<Mutation>> {
+fn create_mutation_chucks(
+    file_mutations: &HashMap<String, FileMutations>,
+    build_threads: usize,
+) -> Vec<Vec<Mutation>> {
     // Merge all mutants into one vector
     let all_mutations: Vec<Mutation> = file_mutations
         .values()
@@ -727,7 +745,7 @@ fn create_mutation_chucks(file_mutations: &HashMap<String, FileMutations>) -> Ve
         .collect();
 
     // Partition the mutations into chunks
-    let chunk_size = ((all_mutations.len() as f32) / MAX_BUILD_THREADS).ceil() as usize;
+    let chunk_size = all_mutations.len().div_ceil(build_threads.max(1)).max(1);
     let chunks: Vec<Vec<Mutation>> = all_mutations
         .chunks(chunk_size)
         .map(|c| c.to_vec())
@@ -757,6 +775,93 @@ mod tests {
     use crate::mutation_tool::test_util::*;
 
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("mk_{}_{}", name, Uuid::new_v4()));
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn copy_skips_heavy_and_ignored_dirs() {
+        let src = scratch("copy_src");
+        let dst = scratch("copy_dst");
+        for d in [
+            ".git",
+            ".gradle",
+            "build",
+            "out",
+            "mutant-kraken-dist",
+            "custom",
+            "gradle/wrapper",
+            "src",
+        ] {
+            fs::create_dir_all(src.join(d)).unwrap();
+            fs::write(src.join(d).join("f.txt"), "x").unwrap();
+        }
+        fs::write(src.join("gradlew"), "x").unwrap();
+        let extra = vec!["custom".to_string()];
+        super::create_temp_directory(src.clone(), &dst, &extra).unwrap();
+        for d in [
+            ".git",
+            ".gradle",
+            "build",
+            "out",
+            "mutant-kraken-dist",
+            "custom",
+        ] {
+            assert!(!dst.join(d).exists(), "{d} should be skipped");
+        }
+        assert!(dst.join("src/f.txt").exists());
+        assert!(dst.join("gradle/wrapper/f.txt").exists());
+        assert!(dst.join("gradlew").exists());
+        fs::remove_dir_all(src).unwrap();
+        fs::remove_dir_all(dst).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_does_not_follow_symlink_loop() {
+        let src = scratch("loop_src");
+        let dst = scratch("loop_dst");
+        fs::create_dir_all(src.join("a")).unwrap();
+        fs::write(src.join("a/real.kt"), "x").unwrap();
+        std::os::unix::fs::symlink(&src, src.join("a/loop")).unwrap();
+        std::os::unix::fs::symlink(src.join("a/real.kt"), src.join("a/link.kt")).unwrap();
+        super::create_temp_directory(src.clone(), &dst, &[]).unwrap();
+        assert!(dst.join("a/real.kt").exists());
+        assert!(dst.join("a/link.kt").is_file());
+        assert!(!dst.join("a/loop").exists());
+        fs::remove_dir_all(src).unwrap();
+        fs::remove_dir_all(dst).unwrap();
+    }
+
+    #[test]
+    fn chunk_count_follows_build_threads() {
+        let m = || {
+            Mutation::new(
+                0,
+                1,
+                "a".into(),
+                "b".into(),
+                1,
+                MutationOperators::ArithmeticReplacementOperator,
+                "f.kt".into(),
+            )
+        };
+        let mut fm = HashMap::new();
+        fm.insert(
+            "f.kt".to_string(),
+            FileMutations {
+                mutations: (0..10).map(|_| m()).collect(),
+            },
+        );
+        for threads in [1, 2, 3, 10] {
+            assert_eq!(create_mutation_chucks(&fm, threads).len(), threads);
+        }
+        assert_eq!(create_mutation_chucks(&fm, 0).len(), 1);
+        assert!(create_mutation_chucks(&HashMap::new(), 4).is_empty());
+    }
 
     fn create_temp_directory(file_contents: &str) -> (Uuid, String) {
         let mutation_test_id = Uuid::new_v4();

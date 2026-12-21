@@ -20,9 +20,11 @@ Types of changes
 ### Added
 
 - `general.test_timeout_secs` (default 120): the per-mutant Gradle test timeout.
+- `general.build_threads` (default `min(4, CPUs / 2)`): how many Gradle builds run in parallel.
 
 ### Fixed
 
+- The project copy skips build output and caches, and no longer recurses through symlinks.
 - A timed-out mutant now kills the whole Gradle process group, not only `gradlew`.
 - Only a real test failure (JUnit XML) marks a mutant `Killed`; other non-zero exits are `Failed`.
 - Gradle output no longer fills the pipe and shows up as a false `Timeout`.

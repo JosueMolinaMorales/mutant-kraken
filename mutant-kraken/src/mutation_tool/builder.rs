@@ -130,6 +130,7 @@ mod tests {
                     MutationOperators::AssignmentReplacementOperator,
                     MutationOperators::UnaryRemovalOperator,
                 ],
+                ..Default::default()
             },
             ..Default::default()
         };
