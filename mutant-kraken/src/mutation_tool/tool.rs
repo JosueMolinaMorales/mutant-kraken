@@ -194,10 +194,10 @@ impl MutationTool {
         );
         tracing::info!("Seed: {}", self.seed);
         // Phase 1: Get files from project
-        println!("[1/6] 📂 Gathering files...");
+        println!("[1/7] 📂 Gathering files...");
         let mut existing_files = self.get_files_from_project()?;
         // Phase 2: Gather mutations per file
-        println!("[2/6] 🔎 Gathering mutations...");
+        println!("[2/7] 🔎 Gathering mutations...");
         let file_mutations = self.gather_mutations_per_file(&mut existing_files)?;
         // Store all mutations in a json file
         self.store_mutations(&file_mutations)?;
@@ -217,18 +217,18 @@ impl MutationTool {
             return Ok(None);
         }
         // Phase 3: Generate mutations per file
-        println!("[3/6] 🔨 Generating mutations...");
+        println!("[3/7] 🔨 Generating mutations...");
         self.generate_mutations_per_file(&file_mutations)?;
         // Phase 4: Build and test
-        println!("[4/6] 🏗 Building and testing...");
+        println!("[4/7] 🏗 Building and testing...");
         let mut mutations = self.build_and_test(&file_mutations)?;
         // Parallel runs finish in any order. Sort once so every report lists the same order.
         sort_mutations(&mut mutations);
         // Phase 5: Report results
-        println!("[5/6] 📊 Reporting results...");
+        println!("[5/7] 📊 Reporting results...");
         self.report_results(&mutations)?;
         // Phase 6: Save Results in csv
-        println!("[6/6] 💾 Saving results...");
+        println!("[6/7] 💾 Saving results...");
         self.save_results(&mutations)?;
         // Phase 7: Generate HTML Report
         println!("[7/7] 📊 Generating HTML report...");
