@@ -56,6 +56,7 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .bar .grow{flex:1}
 .btn{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 12px;background:var(--sf);border:1px solid var(--ctl);border-radius:6px}
 .btn:hover{background:var(--sf2)}
+.btn[hidden]{display:none}
 .btn-ink{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .btn-ink:hover{background:var(--ink);opacity:.88}
 
@@ -65,9 +66,10 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .files h2{font-size:14px;font-weight:650;padding:0 8px 8px}
 .files input[type=search]{width:100%;height:32px;margin:0 0 8px;padding:0 10px;background:var(--bg);border:1px solid var(--ctl);border-radius:6px}
 .fl{display:flex;flex-direction:column;gap:2px}
-.fi{display:block;width:100%;text-align:left;padding:8px;border:0;border-radius:6px;background:none}
-.fi:hover{background:var(--sf2)}
-.fi[aria-current=true]{background:var(--sf2)}
+.fi{border-radius:6px}
+.fi:hover,.fi[aria-current=true]{background:var(--sf2)}
+.fi-main{display:block;width:100%;text-align:left;padding:8px 8px 0;border:0;border-radius:6px;background:none}
+.fi-all{margin-bottom:6px}
 .fi-t{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .fi-n{display:flex;flex-direction:column;min-width:0}
 .fi-n b{font-weight:600;overflow-wrap:anywhere}
@@ -76,7 +78,11 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .split{display:flex;gap:1px;height:6px;margin:6px 0 4px;background:transparent}
 .split i{display:block;min-width:2px}
 .split .Killed{background:var(--k)} .split .Survived{background:var(--s)} .split .Timeout{background:var(--k);opacity:.55} .split .BuildFailed,.split .Failed{background:var(--g);opacity:.6}
-.fi-c{font-size:13px;color:var(--mute)}
+.fi-c{display:flex;flex-wrap:wrap;gap:0 4px;padding:0 4px 6px;font-size:13px}
+.fi-cnt{padding:2px 4px;border:0;border-radius:4px;background:none;color:var(--mute);text-decoration:underline;text-decoration-color:var(--ctl);text-underline-offset:3px;min-height:24px}
+.fi-cnt:hover{color:var(--ink);text-decoration-color:var(--ink)}
+.fi-cnt[aria-pressed=true]{background:var(--ink);color:var(--bg);text-decoration:none}
+.fi-none{padding:0 8px 6px;font-size:13px;color:var(--mute)}
 .files-toggle{display:none}
 
 .main{padding:20px 24px 48px;min-width:0}
@@ -126,22 +132,39 @@ details.how dt{font-weight:600;white-space:nowrap}
 .src-h h2 span{font-weight:400;color:var(--mute)}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tools select{height:32px;padding:0 8px;background:var(--sf);border:1px solid var(--ctl);border-radius:6px;max-width:100%}
+.seg{display:inline-flex}
+.seg button{min-height:32px;padding:0 12px;background:var(--sf);border:1px solid var(--ctl)}
+.seg button:first-child{border-radius:6px 0 0 6px}
+.seg button:last-child{border-radius:0 6px 6px 0;margin-left:-1px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scope{color:var(--mute);margin-right:4px}
+.shown{padding:0 16px 12px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.shown b{color:var(--ink);font-weight:600}
+.shown .btn{min-height:28px}
+.lst .lf{font-size:14px;font-weight:650;padding:14px 16px 6px;overflow-wrap:anywhere;background:var(--sf)}
+.lst .lh{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:6px 16px;margin:0;font-size:13px;font-weight:600;background:var(--sf2)}
+.lst .lh code{font-weight:400;color:var(--mute);white-space:pre;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.lst .lh .btn{min-height:24px;margin-left:auto;font-weight:400}
+.lst .muts{padding:8px 16px 12px 16px}
+.lst .more{margin:12px 16px}
 .tools .btn kbd{font:inherit;font-size:12px;color:var(--mute)}
 .code{overflow-x:auto;padding-bottom:8px;border-top:1px solid var(--line)}
-.ln{display:grid;grid-template-columns:64px 44px max-content;min-width:100%;line-height:20px;position:relative}
+.ln{display:grid;grid-template-columns:96px 44px max-content;min-width:100%;line-height:20px;position:relative}
 .ln code{white-space:pre;padding-right:24px}
 .ln .no{text-align:right;padding-right:14px;color:var(--mute);font:12px/20px var(--mono);user-select:none}
 .ln.hs{background:var(--sb)}
 .ln.hs::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--s)}
-.gut{display:flex;align-items:center;gap:6px;height:20px;padding:0 0 0 12px;border:0;background:none;color:var(--mute);font-size:12px}
+.gut{display:flex;align-items:center;gap:6px;height:20px;padding:0 0 0 6px;border:0;background:none;color:var(--mute);font-size:12px}
+.gut::before{content:"▸";width:10px;font-size:10px;color:var(--mute)}
+.gut[aria-expanded=true]::before{content:"▾"}
 .gut:hover{background:var(--sf2)}
 .gut[aria-expanded=true]{background:var(--sf2)}
 .gut span.n{display:inline-flex;align-items:center;gap:3px}
 .tok{background:var(--gb);border-radius:2px}
 .tok.s{background:none;text-decoration:underline wavy var(--s) 1.5px;text-underline-offset:3px}
-.gap{display:block;width:100%;text-align:left;padding:2px 0 2px 64px;border:0;background:var(--sf2);color:var(--mute);font-size:12px;line-height:20px}
+.gap{display:block;width:100%;text-align:left;padding:2px 0 2px 96px;border:0;background:var(--sf2);color:var(--mute);font-size:12px;line-height:20px}
 .gap:hover{color:var(--ink)}
-.muts{padding:8px 16px 12px 108px;background:var(--bg);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.muts{padding:8px 16px 12px 140px;background:var(--bg);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .mu{padding:8px 0}
 .mu+.mu{border-top:1px solid var(--line)}
 .mu-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
@@ -173,9 +196,10 @@ details.how dt{font-weight:600;white-space:nowrap}
   .bar .btn span.l{display:none}
   .btn,.chip,.tools select{min-height:44px}
   .gut{height:28px;min-width:44px}
-  .ln{grid-template-columns:76px 36px max-content;line-height:24px}
+  .ln{grid-template-columns:104px 36px max-content;line-height:24px}
+  .gap{padding-left:104px}
   .ln .no{line-height:24px} .gut{height:24px}
-  .muts{padding:8px 12px 12px 12px}
+  .muts,.lst .muts{padding:8px 12px 12px 12px}
   .mu-h .id{margin-left:0}
   .src-h{padding:12px}
   .tools{width:100%} .tools>*{flex:1}
@@ -217,7 +241,7 @@ details.how dt{font-weight:600;white-space:nowrap}
       <div class="sv" id="sv"></div>
     </section>
 
-    <div class="chips" id="chips" role="group" aria-label="Filter by status"></div>
+    <div class="chips" id="chips" role="group" aria-label="Filter the mutants below by status"></div>
     <div class="dist" id="dist" aria-hidden="true"></div>
     <p class="note" id="note"></p>
     <details class="how">
@@ -229,11 +253,14 @@ details.how dt{font-weight:600;white-space:nowrap}
       <div class="src-h">
         <h2 id="srcT"></h2>
         <div class="tools">
+          <div class="seg" role="group" aria-label="View"><button type="button" data-v="source" aria-pressed="true">Source</button><button type="button" data-v="list" aria-pressed="false">All mutants</button></div>
+          <button class="btn" id="expAll" type="button"></button>
           <label class="sr" for="opSel">Operator</label>
           <select id="opSel"></select>
           <button class="btn" id="next" type="button" title="Next survivor (n), previous (p)">Next survivor <kbd>n</kbd></button>
         </div>
       </div>
+      <p class="shown" id="shown" role="status" aria-live="polite"></p>
       <div class="code" id="code" tabindex="-1"></div>
     </section>
   </main>
@@ -275,7 +302,7 @@ const files=Object.keys(RAW.files).sort().map((p,i)=>{
   for(const a of by.values())a.sort((x,y)=>(y.st==="Survived")-(x.st==="Survived")||x.c0-y.c0||x.id.localeCompare(y.id));
   const c=count(ms);
   const dir=f.path.includes("/")?f.path.slice(0,f.path.lastIndexOf("/")+1):"";
-  return {path:f.path,dir,base:f.path.slice(dir.length),lines,ms,by,c,sc:score(c)};
+  return {i,path:f.path,dir,base:f.path.slice(dir.length),lines,ms,by,c,sc:score(c)};
 });
 const all=files.flatMap(f=>f.ms);
 const tot=count(all), totScore=D.run.score;
@@ -283,7 +310,7 @@ const survivors=files.slice().sort((a,b)=>(b.c.Survived||0)-(a.c.Survived||0)||a
 const order=files.map((f,i)=>i).sort((a,b)=>(files[b].c.Survived||0)-(files[a].c.Survived||0)||files[a].path.localeCompare(files[b].path));
 const byId=new Map(all.map(m=>[m.id,m]));
 
-const S={file:order[0]||0,st:new Set(),op:"",q:"",open:new Set(),gaps:new Set(),cur:-1,svShown:5};
+const S={file:order[0]||0,scope:"file",view:"source",st:new Set(),op:"",q:"",cap:300,open:new Set(),gaps:new Set(),cur:-1,svShown:5};
 const R=D.run;
 const threshold=R.threshold;
 
@@ -315,40 +342,44 @@ function drawSurvivors(){
   const el=$("sv"),n=survivors.length;
   if(!n){el.innerHTML=`<h2>Survivors</h2><p class="lead nosv">No mutant survived.</p><p class="mute">Every counted mutant was caught by a test.</p>`;return}
   const inFiles=new Set(survivors.map(m=>m.f)).size;
-  let h=`<h2>Survivors</h2><p class="lead">${n} ${n===1?"mutant":"mutants"} survived in ${inFiles} ${inFiles===1?"file":"files"}. No test noticed ${n===1?"it":"them"}.</p><div class="svl">`;
+  let h=`<h2>Survivors</h2><p class="lead">${n} ${n===1?"mutant":"mutants"} survived in ${inFiles} ${inFiles===1?"file":"files"}. No test noticed ${n===1?"it":"them"}.</p><button class="btn" id="svAll" type="button">Show all ${n} survived ${n===1?"mutant":"mutants"} with their diffs</button><div class="svl">`;
   survivors.slice(0,S.svShown).forEach((m,i)=>{
     h+=`<button class="svb" type="button" data-i="${i}" aria-current="${i===S.cur}"><span class="mk mk-Survived" aria-hidden="true"></span><span class="what"><span>${esc(files[m.f].base)}:${m.line}</span><span><code>${esc(m.old)}</code> to <code>${m.rep===""?"nothing (branch removed)":esc(m.rep)}</code></span><span class="op">${esc(m.op)}</span></span></button>`;
   });
   h+="</div>";
-  if(n>S.svShown)h+=`<button class="btn more" id="svMore" type="button">Show ${Math.min(50,n-S.svShown)} more of ${n-S.svShown}</button>`;
+  if(n>S.svShown)h+=`<button class="btn more" id="svMore" type="button">Show ${Math.min(50,n-S.svShown)} more survivors</button>`;
   el.innerHTML=h;
 }
 
 /* ---- chips, distribution, notes ---- */
+const scopeMs=()=>S.scope==="all"?all:files[S.file].ms;
+const base=()=>scopeMs().filter(m=>!S.op||m.op===S.op);
+const scopeName=()=>S.scope==="all"?"all files":files[S.file].path;
 function drawChips(){
-  const pres=ORDER.filter(s=>tot[s]);
-  $("chips").innerHTML=pres.map(s=>`<button type="button" class="chip" data-s="${s}" aria-pressed="${S.st.has(s)}"><span class="mk mk-${s}" aria-hidden="true"></span>${ST[s].l} <b>${tot[s]}</b></button>`).join("");
-  $("dist").innerHTML=pres.map(s=>`<i class="${s}" style="flex:${tot[s]}" title="${ST[s].l}: ${tot[s]}"></i>`).join("");
+  const c=count(base()),pres=ORDER.filter(s=>c[s]||S.st.has(s));
+  $("chips").innerHTML=`<span class="scope">Mutants in ${esc(scopeName())}:</span>`+pres.map(s=>`<button type="button" class="chip" data-s="${s}" aria-pressed="${S.st.has(s)}" title="Show only ${ST[s].l.toLowerCase()} mutants"><span class="mk mk-${s}" aria-hidden="true"></span>${ST[s].l} <b>${c[s]||0}</b></button>`).join("");
+  $("dist").innerHTML=pres.map(s=>`<i class="${s}" style="flex:${c[s]||0}" title="${ST[s].l}: ${c[s]||0}"></i>`).join("");
   const nc=(tot.BuildFailed||0)+(tot.Failed||0);
   $("note").textContent=`Score = (killed + timeout) ÷ (killed + timeout + survived).`+(nc?` ${nc} build failed or failed ${nc===1?"mutant is":"mutants are"} left out.`:"")+` ${all.length} mutants in all.`;
   $("gloss").innerHTML=ORDER.map(s=>`<dt><span class="mk mk-${s}" aria-hidden="true"></span> ${ST[s].l}</dt><dd>${ST[s].d}</dd>`).join("");
 }
 
 /* ---- files ---- */
+function cnts(c,i){
+  const pres=ORDER.filter(s=>c[s]);
+  return pres.length?`<span class="fi-c">${pres.map(s=>`<button class="fi-cnt" type="button" data-f="${i}" data-s="${s}" aria-pressed="${(i==="all"?S.scope==="all":S.scope==="file"&&S.file===i)&&S.view==="list"&&S.st.size===1&&S.st.has(s)}" title="List the ${c[s]} ${ST[s].l.toLowerCase()} ${c[s]===1?"mutant":"mutants"} with diffs">${c[s]} ${ST[s].l.toLowerCase()}</button>`).join(" ")}</span>`:`<span class="fi-none">no mutants</span>`;
+}
 function drawFiles(){
   const q=S.q.trim().toLowerCase();
-  let h="";
+  const split=c=>`<span class="split" aria-hidden="true">${ORDER.filter(s=>c[s]).map(s=>`<i class="${s}" style="flex:${c[s]}"></i>`).join("")}</span>`;
+  let h=`<div class="fi fi-all" aria-current="${S.scope==="all"}"><button class="fi-main" type="button" data-f="all"><span class="fi-t"><span class="fi-n"><b>All files</b><small>${all.length} mutants. Open the full list.</small></span><span class="fi-sc">${pct(totScore)}</span></span>${split(tot)}</button>${cnts(tot,"all")}</div>`;
   for(const i of order){
     const f=files[i];
     if(q&&!f.path.toLowerCase().includes(q))continue;
-    const pres=ORDER.filter(s=>f.c[s]);
-    h+=`<button class="fi" type="button" data-f="${i}" aria-current="${i===S.file}"><span class="fi-t"><span class="fi-n">${f.dir?`<small>${esc(f.dir)}</small>`:""}<b>${esc(f.base)}</b></span><span class="fi-sc">${pct(f.sc)}</span></span>`+
-      `<span class="split" aria-hidden="true">${pres.map(s=>`<i class="${s}" style="flex:${f.c[s]}"></i>`).join("")}</span>`+
-      `<span class="fi-c">${pres.map(s=>f.c[s]+" "+ST[s].l.toLowerCase()).join(" · ")||"no mutants"}</span></button>`;
+    h+=`<div class="fi" aria-current="${S.scope==="file"&&i===S.file}"><button class="fi-main" type="button" data-f="${i}"><span class="fi-t"><span class="fi-n">${f.dir?`<small>${esc(f.dir)}</small>`:""}<b>${esc(f.base)}</b></span><span class="fi-sc">${pct(f.sc)}</span></span>${split(f.c)}</button>${cnts(f.c,i)}</div>`;
   }
-  $("fileList").innerHTML=h||`<p class="mute" style="padding:8px">No file matches.</p>`;
-  const f=files[S.file];
-  $("filesToggle").innerHTML=`<span>${esc(f.base)}</span><span class="mute">${files.length} files ▾</span>`;
+  $("fileList").innerHTML=h;
+  $("filesToggle").innerHTML=`<span>${S.scope==="all"?"All files":esc(files[S.file].base)}</span><span class="mute">${files.length} files ▾</span>`;
 }
 
 /* ---- source ---- */
@@ -364,7 +395,7 @@ function tokLine(f,n,list){
 }
 function mutRows(f,n,list){
   const src=f.lines[n-1]||"";
-  return `<div class="muts" id="M${n}" role="region" aria-label="Mutants on line ${n}">`+list.map(m=>{
+  return `<div class="muts" id="M${f.i}-${n}" role="region" aria-label="Mutants on line ${n}">`+list.map(m=>{
     const a=src.slice(0,m.c0-1),b=src.slice(m.c1-1);
     const why=m.st==="Killed"?(m.by.length?`<b>Killed by</b> ${m.by.map(x=>`<span title="${esc(x)}">${esc(short(x))}</span>`).join(", ")}`:`A test failed.`)
       :m.st==="Survived"?`<b>No test failed.</b> ${ST.Survived.d}`:ST[m.st].d;
@@ -372,20 +403,55 @@ function mutRows(f,n,list){
       `<div class="diff" role="group" aria-label="Change"><div class="d" data-s="−"><span>${esc(a)}<mark>${esc(m.old)}</mark>${esc(b)}</span></div><div class="a" data-s="+"><span>${esc(a)}<mark>${esc(m.rep)||" "}</mark>${esc(b)}</span></div></div><p class="why">${why}</p></div>`;
   }).join("")+`</div>`;
 }
+const num=n=>n.toLocaleString("en-US");
+function lineList(f,n,list){
+  return `<h4 class="lh">Line ${n} <code>${esc((f.lines[n-1]||"").trim())}</code><button class="btn jump" type="button" data-m="${list[0].id}">Open in source</button></h4>`+mutRows(f,n,list);
+}
+function drawListView(ms,el){
+  const fl=new Map();
+  for(const m of ms.slice(0,S.cap)){(fl.get(m.f)||fl.set(m.f,new Map()).get(m.f));const g=fl.get(m.f);(g.get(m.line)||g.set(m.line,[]).get(m.line)).push(m)}
+  let out=`<div class="lst">`;
+  for(const [fi,g] of [...fl].sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]))){
+    const f=files[fi];
+    if(S.scope==="all")out+=`<h3 class="lf">${esc(f.path)}</h3>`;
+    for(const [n,l] of [...g].sort((a,b)=>a[0]-b[0]))out+=lineList(f,n,l);
+  }
+  if(ms.length>S.cap)out+=`<button class="btn more" id="capMore" type="button">Show ${Math.min(S.cap,ms.length-S.cap)} more (${num(ms.length-S.cap)} not shown yet)</button>`;
+  el.innerHTML=out+`</div>`;
+  return Math.min(S.cap,ms.length);
+}
 function drawSource(){
-  const f=files[S.file];
-  $("srcT").innerHTML=`${esc(f.dir)}${esc(f.base)} <span>· ${f.ms.length} mutants · ${pct(f.sc)}</span>`;
-  const el=$("code");
-  const hit=new Set();
-  for(const m of f.ms)if(matches(m))hit.add(m.line);
-  if(!hit.size){el.innerHTML=f.ms.length?`<p class="empty">No mutant here matches the filters.<button class="btn" id="clr" type="button">Clear filters</button></p>`:`<p class="empty">No mutants in this file.</p>`;return}
+  const el=$("code"),all_=S.scope==="all",f=all_?null:files[S.file];
+  if(all_)S.view="list";
+  const b=base(),ms=b.filter(m=>!S.st.size||S.st.has(m.st));
+  const list=S.view==="list";
+  $("srcT").innerHTML=all_?`All files <span>· ${num(all.length)} mutants · ${pct(totScore)}</span>`:`${esc(f.dir)}${esc(f.base)} <span>· ${f.ms.length} mutants · ${pct(f.sc)}</span>`;
+  for(const x of document.querySelectorAll(".seg button"))x.setAttribute("aria-pressed",x.dataset.v===S.view);
+  const lines=new Set(ms.map(m=>m.f+":"+m.line));
+  const filt=S.st.size||S.op;
+  let shownN=ms.length;
+  if(!ms.length){el.innerHTML=b.length||scopeMs().length?`<p class="empty">No mutant here matches the filters. Use Clear filters above.</p>`:`<p class="empty">No mutants in this file.</p>`}
+  else if(list)shownN=drawListView(ms,el);
+  else drawSourceLines(f,ms,el);
+  // status line: what the numbers above mean, and how to see all of them
+  const what=[...S.st].map(s=>ST[s].l.toLowerCase()).join(" + ");
+  let t=filt||shownN<ms.length?`Showing <b>${num(shownN)} of ${num(scopeMs().length)}</b> mutants in ${esc(scopeName())}`+(what?`, ${what} only`:"")+(S.op?`, operator ${esc(S.op)}`:""):`Showing <b>all ${num(shownN)}</b> mutants in ${esc(scopeName())}`;
+  t+=".";
+  if(!list&&ms.length)t+=` They sit on ${lines.size} ${lines.size===1?"line":"lines"}. Click a marker in the left margin to open a line, or use Expand all.`;
+  $("shown").innerHTML="<span>"+t+"</span>"+(filt?` <button class="btn" id="clr" type="button">Clear filters</button>`:"");
+  const ex=$("expAll");
+  ex.hidden=list||!ms.length;
+  if(!ex.hidden){const allOpen=[...lines].every(k=>S.open.has(k));ex.textContent=allOpen?"Collapse all":`Expand all (${ms.length})`;ex.dataset.act=allOpen?"collapse":"expand"}
+}
+function drawSourceLines(f,ms,el){
+  const hit=new Set(f.ms.map(m=>m.line)); // a line with any mutant is never folded
   const CTX=3,vis=new Uint8Array(f.lines.length+2);
   for(const n of hit)for(let k=n-CTX;k<=n+CTX;k++)if(k>=1&&k<=f.lines.length)vis[k]=1;
   let out="",n=1;
   while(n<=f.lines.length){
     if(!vis[n]&&!S.gaps.has(S.file+":"+n)){
       let e=n;while(e+1<=f.lines.length&&!vis[e+1])e++;
-      if(e-n+1>2){out+=`<button class="gap" type="button" data-from="${n}" data-to="${e}">Show ${e-n+1} lines</button>`;n=e+1;continue}
+      if(e-n+1>2){out+=`<button class="gap" type="button" data-from="${n}" data-to="${e}">Show ${e-n+1} lines with no mutants</button>`;n=e+1;continue}
     }
     const list=(f.by.get(n)||[]).filter(matches);
     const open=list.length&&S.open.has(S.file+":"+n);
@@ -393,7 +459,7 @@ function drawSource(){
     let g="<span></span>";
     if(list.length){
       const c=count(list);
-      g=`<button class="gut" type="button" data-n="${n}" aria-expanded="${!!open}" aria-controls="M${n}" aria-label="Line ${n}: ${ORDER.filter(s=>c[s]).map(s=>c[s]+" "+ST[s].l.toLowerCase()).join(", ")}">`+
+      g=`<button class="gut" type="button" data-n="${n}" aria-expanded="${!!open}" aria-controls="M${S.file}-${n}" title="${open?"Hide":"Show"} the ${list.length} ${list.length===1?"mutant":"mutants"} on line ${n}" aria-label="Line ${n}: ${list.length} ${list.length===1?"mutant":"mutants"} (${ORDER.filter(s=>c[s]).map(s=>c[s]+" "+ST[s].l.toLowerCase()).join(", ")})">`+
         ORDER.filter(s=>c[s]).map(s=>`<span class="n"><span class="mk mk-${s}" aria-hidden="true"></span>${c[s]}</span>`).join("")+`</button>`;
     }
     out+=`<div class="ln${sv?" hs":""}" id="L${n}">${g}<span class="no">${n}</span><code>${list.length?tokLine(f,n,list):esc(f.lines[n-1])}</code></div>`;
@@ -417,10 +483,15 @@ function copy(text,msg){
 function go(m,focus){
   if(S.st.size&&!S.st.has(m.st)){S.st.clear();drawChips()}
   if(S.op&&S.op!==m.op){S.op="";$("opSel").value=""}
-  S.file=m.f;S.open.add(m.f+":"+m.line);
-  drawFiles();drawSource();
+  S.scope="file";S.view="source";S.file=m.f;S.open.add(m.f+":"+m.line);
+  drawChips();drawFiles();drawSource();
   const row=document.getElementById("m-"+m.id)||document.getElementById("L"+m.line);
   if(row){row.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});if(focus){const b=document.querySelector(`#L${m.line} .gut`);if(b)b.focus({preventScroll:true})}}
+}
+function showList(sc,st){
+  if(sc==="all")S.scope="all";else{S.scope="file";S.file=sc}
+  S.view="list";S.st=st;S.op="";$("opSel").value="";S.cap=300;
+  drawChips();drawFiles();drawSource();
 }
 function step(d){
   if(!survivors.length)return;
@@ -435,15 +506,21 @@ document.addEventListener("click",e=>{
   else if(t.dataset.id)copy(t.dataset.id,"Copied id "+t.dataset.id);
   else if(t.classList.contains("svb")){S.cur=+t.dataset.i;drawSurvivors();go(survivors[S.cur],true)}
   else if(t.id==="svMore"){S.svShown=Math.min(survivors.length,S.svShown+50);drawSurvivors()}
-  else if(t.classList.contains("chip")){const s=t.dataset.s;S.st.has(s)?S.st.delete(s):S.st.add(s);drawChips();drawSource();$("chips").querySelector(`[data-s="${s}"]`).focus()}
-  else if(t.classList.contains("fi")){S.file=+t.dataset.f;drawFiles();drawSource();$("files").classList.remove("open");$("filesToggle").setAttribute("aria-expanded","false");$("srcT").scrollIntoView({block:"start"})}
+  else if(t.id==="svAll"){showList("all",new Set(["Survived"]))}
+  else if(t.classList.contains("chip")){const s=t.dataset.s;S.st.has(s)?S.st.delete(s):S.st.add(s);S.cap=300;if(S.view==="source"&&S.st.size)S.view="list";drawChips();drawSource();$("chips").querySelector(`[data-s="${s}"]`).focus()}
+  else if(t.classList.contains("fi-cnt")){showList(t.dataset.f==="all"?"all":+t.dataset.f,new Set([t.dataset.s]));$("files").classList.remove("open");$("filesToggle").setAttribute("aria-expanded","false");$("srcT").scrollIntoView({block:"start"})}
+  else if(t.classList.contains("fi-main")){if(t.dataset.f==="all")S.scope="all";else{S.scope="file";S.file=+t.dataset.f;S.view="source"}S.st.clear();S.op="";$("opSel").value="";S.cap=300;drawChips();drawFiles();drawSource();$("files").classList.remove("open");$("filesToggle").setAttribute("aria-expanded","false");$("srcT").scrollIntoView({block:"start"})}
+  else if(t.dataset.v){S.view=t.dataset.v;if(S.view==="source"&&S.scope==="all"){S.scope="file";S.file=order[0]||0;S.st.clear()}drawChips();drawFiles();drawSource()}
+  else if(t.id==="expAll"){const f=files[S.file];for(const m of f.ms)if(matches(m)&&(!S.op||m.op===S.op)){const k=S.file+":"+m.line;t.dataset.act==="expand"?S.open.add(k):S.open.delete(k)}drawSource()}
+  else if(t.id==="capMore"){S.cap+=300;drawSource()}
+  else if(t.classList.contains("jump")){const m=byId.get(t.dataset.m);S.st.clear();S.op="";$("opSel").value="";drawChips();go(m,true)}
   else if(t.classList.contains("gut")){const k=S.file+":"+t.dataset.n;S.open.has(k)?S.open.delete(k):S.open.add(k);const y=t.getBoundingClientRect().top;drawSource();const nb=document.querySelector(`#L${t.dataset.n} .gut`);if(nb){nb.focus({preventScroll:true});scrollBy(0,nb.getBoundingClientRect().top-y)}}
   else if(t.classList.contains("gap")){S.gaps.add(S.file+":"+t.dataset.from);drawSource()}
   else if(t.id==="clr"){S.st.clear();S.op="";$("opSel").value="";drawChips();drawSource()}
   else if(t.id==="next")step(1);
   else if(t.id==="filesToggle"){const o=$("files").classList.toggle("open");t.setAttribute("aria-expanded",o)}
 });
-$("opSel").addEventListener("change",e=>{S.op=e.target.value;drawSource()});
+$("opSel").addEventListener("change",e=>{S.op=e.target.value;S.cap=300;drawChips();drawSource()});
 $("fileQ").addEventListener("input",e=>{
   S.q=e.target.value;const id=byId.get(S.q.trim().toLowerCase());
   if(id){go(id,false);return}
