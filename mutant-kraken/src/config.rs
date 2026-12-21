@@ -34,6 +34,10 @@ pub struct GeneralConfig {
     /// pool used for parsing and mutating files. Each build is heavy (a JVM
     /// plus a Gradle daemon), so keep this low. Values below 1 count as 1.
     pub build_threads: usize,
+
+    /// Seed for the random choices. The CLI `--seed` overrides it. When unset, a random
+    /// seed is picked for each run and reported.
+    pub seed: Option<u64>,
 }
 
 /// min(4, available_parallelism / 2), at least 1.
@@ -50,6 +54,7 @@ impl Default for GeneralConfig {
             timeout: None,
             test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
             build_threads: default_build_threads(),
+            seed: None,
             operators: vec![
                 ArithmeticReplacementOperator,
                 UnaryRemovalOperator,
@@ -288,6 +293,7 @@ mod tests {
                 timeout: Some(10),
                 test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
                 build_threads: 3,
+                seed: Some(5),
                 operators: vec![
                     MutationOperators::UnaryRemovalOperator,
                     MutationOperators::AssignmentReplacementOperator,

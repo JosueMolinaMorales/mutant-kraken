@@ -44,6 +44,11 @@ pub struct MutationCommandConfig {
     /// Error will be thrown if the path is not a directory
     #[clap(default_value = ".")]
     pub path: String,
+    /// Seed for the random choices (new literal values, which `when` branch is removed, ...).
+    /// The same seed on the same code gives the same mutants. Overrides `general.seed` in the
+    /// config file. If neither is set, a random seed is picked and printed.
+    #[clap(long)]
+    pub seed: Option<u64>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -60,6 +65,7 @@ impl Default for MutationCommandConfig {
                 .expect("Could not get the current working directory")
                 .display()
                 .to_string(),
+            seed: None,
         }
     }
 }

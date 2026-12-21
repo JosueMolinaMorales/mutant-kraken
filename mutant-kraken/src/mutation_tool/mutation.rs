@@ -1,7 +1,6 @@
 use std::fmt::Display;
 
 use cli_table::Table;
-use uuid::Uuid;
 
 use crate::mutation_tool::MutationOperators;
 
@@ -37,10 +36,10 @@ impl Default for MutationResult {
 #[derive(Debug, Clone, Table, serde::Serialize)]
 /// Represents a mutation applied to a code file.
 pub struct Mutation {
-    /// The unique identifier for the mutation.
+    /// Stable identifier: 12 hex digits of a hash of the relative file path, byte range,
+    /// operator and replacement text. The same mutant gets the same id in every run.
     #[table(title = "Id")]
-    #[serde(skip)]
-    pub id: Uuid,
+    pub id: String,
     /// The starting byte of the old operator.
     #[table(skip)]
     #[serde(skip)]
@@ -79,6 +78,7 @@ impl Mutation {
         mutation_type: MutationOperators,
         file_name: String,
     ) -> Self {
+        let id = stable_id(&file_name, start_byte, end_byte, &mutation_type, &new_op);
         Self {
             start_byte,
             end_byte,
@@ -86,11 +86,48 @@ impl Mutation {
             new_op,
             old_op,
             mutation_type,
-            id: Uuid::new_v4(),
+            id,
             result: MutationResult::default(),
             file_name,
         }
     }
+
+    /// Recomputes the id from the file path relative to the project root, so it does not
+    /// depend on where the project sits on disk.
+    pub fn set_id_from_path(&mut self, rel_path: &str) {
+        self.id = stable_id(
+            rel_path,
+            self.start_byte,
+            self.end_byte,
+            &self.mutation_type,
+            &self.new_op,
+        );
+    }
+}
+
+/// FNV-1a, 64 bit. Fixed by its definition, unlike `std::hash::DefaultHasher`, which may
+/// change between Rust versions. Parts are joined with a `0xff` byte (never valid UTF-8).
+pub(crate) fn fnv1a64(parts: &[&[u8]]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for part in parts {
+        for b in part.iter().chain(&[0xffu8]) {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    }
+    h
+}
+
+fn stable_id(path: &str, start: usize, end: usize, op: &MutationOperators, new_op: &str) -> String {
+    let path = path.replace('\\', "/");
+    let h = fnv1a64(&[
+        path.as_bytes(),
+        &(start as u64).to_le_bytes(),
+        &(end as u64).to_le_bytes(),
+        op.to_string().as_bytes(),
+        new_op.as_bytes(),
+    ]);
+    format!("{h:016x}")[..12].to_string()
 }
 
 impl Display for Mutation {
@@ -198,7 +235,7 @@ mod tests {
             MutationOperators::ArithmeticReplacementOperator
         );
         assert_eq!(mutation.file_name, "example.rs");
-        assert_ne!(mutation.id, Uuid::nil()); // Ensure that UUID is not nil
+        assert_eq!(mutation.id.len(), 12);
         assert_eq!(mutation.result, MutationResult::InProgress);
     }
 

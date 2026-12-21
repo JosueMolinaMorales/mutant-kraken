@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use rand::seq::SliceRandom;
+use rand::{seq::SliceRandom, Rng};
 
 use crate::error::{MutantKrakenError, Result};
 
@@ -63,12 +63,11 @@ impl KotlinExceptions {
         ]
     }
 
-    pub fn get_random_exception(&self) -> KotlinExceptions {
-        let mut rng = rand::thread_rng();
+    pub fn get_random_exception(&self, rng: &mut impl Rng) -> KotlinExceptions {
         let exceptions = KotlinExceptions::get_all_exceptions();
         let mut rnd = self;
         while rnd == self {
-            rnd = exceptions.choose(&mut rng).unwrap();
+            rnd = exceptions.choose(rng).unwrap();
         }
 
         *rnd

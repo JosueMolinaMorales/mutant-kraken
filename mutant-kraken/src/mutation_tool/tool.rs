@@ -31,6 +31,8 @@ pub struct MutationTool {
     pub enable_mutation_comment: bool,
     thread_pool: rayon::ThreadPool,
     pub mutantkraken_config: MutantKrakenConfig,
+    /// Seed for every random choice of this run: `--seed`, else `general.seed`, else random.
+    pub seed: u64,
 }
 
 impl Default for MutationTool {
@@ -99,6 +101,11 @@ impl MutationTool {
                 MutantKrakenError::Error(format!("Error while creating thread pool: {}", e))
             })?;
 
+        let seed = mutate_config
+            .seed
+            .or(mutantkraken_config.general.seed)
+            .unwrap_or_else(rand::random);
+
         Ok(Self {
             mutate_config,
             mutation_operators: Arc::new(mutation_operators),
@@ -108,6 +115,7 @@ impl MutationTool {
             enable_mutation_comment,
             thread_pool,
             mutantkraken_config,
+            seed,
         })
     }
 
@@ -141,6 +149,11 @@ impl MutationTool {
     /// building and testing, reporting results, saving results in csv, and generating an HTML report.
     pub fn mutate(&mut self) -> Result<()> {
         tracing::info!("Mutation tool started...");
+        println!(
+            "Seed: {} (rerun with --seed {} to repeat this run)",
+            self.seed, self.seed
+        );
+        tracing::info!("Seed: {}", self.seed);
         // Phase 1: Get files from project
         println!("[1/6] 📂 Gathering files...");
         let mut existing_files = self.get_files_from_project()?;
@@ -163,7 +176,11 @@ impl MutationTool {
         self.save_results(&mutations)?;
         // Phase 7: Generate HTML Report
         println!("[7/7] 📊 Generating HTML report...");
-        html_gen::build_html_page(&mutations, Path::new(self.output_directory.as_str()));
+        html_gen::build_html_page(
+            &mutations,
+            Path::new(self.output_directory.as_str()),
+            self.seed,
+        );
         Ok(())
     }
 
@@ -264,6 +281,7 @@ impl MutationTool {
                 "Total timeouts or build fails".to_string(),
                 total_timeouts_or_build_fails.to_string(),
             ],
+            vec!["Seed".to_string(), self.seed.to_string()],
             vec![
                 "Mutation score".to_string(),
                 format_score(mutation_score(mutations.iter().map(|m| &m.result))),
@@ -485,6 +503,8 @@ impl MutationTool {
         let file_mutations: Arc<Mutex<HashMap<String, FileMutations>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let mutation_count = Arc::new(Mutex::new(0));
+        let project_root = Path::new(&self.mutate_config.path);
+        let seed = self.seed;
         // Use thread pool to parallelize mutation gathering for each file
         self.thread_pool.scope(|s| {
             for file in existing_files {
@@ -505,7 +525,11 @@ impl MutationTool {
                     // Iterate through mutation operators to find mutations
                     for mut_op in mutation_operators.iter() {
                         // Get a list of mutations that can be made
-                        let mutations = mut_op.find_mutation(&ast, file);
+                        let rel_path = Path::new(file.as_str())
+                            .strip_prefix(project_root)
+                            .unwrap_or(Path::new(file.as_str()))
+                            .to_string_lossy();
+                        let mutations = mut_op.find_mutation(&ast, file, &rel_path, seed);
 
                         // Update mutation count and file mutations
                         *mutation_count
@@ -1048,6 +1072,7 @@ mod tests {
         MutationTool::new(
             MutationCommandConfig {
                 path: format!("./{}", mutation_test_id),
+                seed: None,
             },
             MutantKrakenConfig::default(),
             output_directory,
