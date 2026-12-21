@@ -147,7 +147,7 @@ impl MutationTool {
 
     /// Mutates the project by gathering files, gathering mutations per file, generating mutations per file,
     /// building and testing, reporting results, saving results in csv, and generating an HTML report.
-    pub fn mutate(&mut self) -> Result<()> {
+    pub fn mutate(&mut self) -> Result<Option<f32>> {
         tracing::info!("Mutation tool started...");
         println!(
             "Seed: {} (rerun with --seed {} to repeat this run)",
@@ -181,7 +181,7 @@ impl MutationTool {
             Path::new(self.output_directory.as_str()),
             self.seed,
         );
-        Ok(())
+        Ok(mutation_score(mutations.iter().map(|m| &m.result)))
     }
 
     /// Store All Mutations into a json filed name mutations.json within mutant-kraken-dist/mutations directory
@@ -1073,6 +1073,7 @@ mod tests {
             MutationCommandConfig {
                 path: format!("./{}", mutation_test_id),
                 seed: None,
+                threshold: None,
             },
             MutantKrakenConfig::default(),
             output_directory,

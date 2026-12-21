@@ -110,8 +110,17 @@ Mutant-Kraken is a mutation testing tool for Kotlin. It is currently in Beta. Pl
 
 - `mutant-kraken help` or `mutant-kraken -h`: Prints the help menu.
 - `mutant-kraken mutate [PATH]`: Runs the mutation testing tool on the path provided, or the current directory if no path is provided.
+- `mutant-kraken mutate [PATH] --threshold <0-100>`: Fails the run when the mutation score is below the value. The reports are still written, then the exit code is `2`. If the score is `n/a` (nothing to score), the threshold is skipped and the run does not fail. The config key `general.threshold` does the same; the flag wins over the config.
 - `mutant-kraken config`: Displays information about how to setup the config file.
 - `mutant-kraken clean`: Removes the mutant-kraken-dist directory
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | The run finished (and the score met `--threshold`, if one was set). |
+| `2` | The mutation score is below the threshold. |
+| other non-zero | A tool error or a crash. |
 
 ## How it works
 

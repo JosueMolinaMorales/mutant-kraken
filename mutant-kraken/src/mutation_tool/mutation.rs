@@ -173,9 +173,54 @@ pub fn format_score(score: Option<f32>) -> String {
     score.map_or_else(|| "n/a".to_string(), |s| format!("{s}%"))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum ThresholdVerdict {
+    /// No threshold was set.
+    NotSet,
+    Pass,
+    Fail,
+    /// A threshold was set but there is no score (nothing scorable).
+    Skipped,
+}
+
+/// Compares the score with the threshold and prints the one-line verdict.
+/// Does not exit: the caller turns `Fail` into exit code 2.
+pub fn check_threshold(score: Option<f32>, threshold: Option<f64>) -> ThresholdVerdict {
+    let Some(threshold) = threshold else {
+        return ThresholdVerdict::NotSet;
+    };
+    match score {
+        None => {
+            println!(
+                "Threshold {threshold}% skipped: the mutation score is n/a (nothing to score)."
+            );
+            ThresholdVerdict::Skipped
+        }
+        Some(s) if f64::from(s) < threshold => {
+            println!("Mutation score {s}% is below the threshold of {threshold}%.");
+            ThresholdVerdict::Fail
+        }
+        Some(s) => {
+            println!("Mutation score {s}% meets the threshold of {threshold}%.");
+            ThresholdVerdict::Pass
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn threshold_decisions() {
+        use ThresholdVerdict::*;
+        assert_eq!(check_threshold(Some(10.0), None), NotSet);
+        assert_eq!(check_threshold(Some(79.9), Some(80.0)), Fail);
+        assert_eq!(check_threshold(Some(80.0), Some(80.0)), Pass);
+        assert_eq!(check_threshold(Some(100.0), Some(0.0)), Pass);
+        assert_eq!(check_threshold(Some(0.0), Some(0.0)), Pass);
+        assert_eq!(check_threshold(None, Some(80.0)), Skipped);
+    }
 
     #[test]
     fn score_all_zero_is_none() {

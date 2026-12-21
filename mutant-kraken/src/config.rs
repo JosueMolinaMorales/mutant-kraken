@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{error::MutantKrakenError, mutation_tool::MutationOperators};
 
-#[derive(Debug, Serialize, Deserialize, Default, PartialEq, Eq, Clone)]
+#[derive(Debug, Serialize, Deserialize, Default, PartialEq, Clone)]
 #[serde(default)]
 pub struct MutantKrakenConfig {
     pub general: GeneralConfig,
@@ -16,7 +16,7 @@ pub struct MutantKrakenConfig {
 
 pub const DEFAULT_TEST_TIMEOUT_SECS: u64 = 120;
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 #[serde(default)]
 pub struct GeneralConfig {
     /// The time in seconds to wait for the mutation tool to finish
@@ -38,6 +38,20 @@ pub struct GeneralConfig {
     /// Seed for the random choices. The CLI `--seed` overrides it. When unset, a random
     /// seed is picked for each run and reported.
     pub seed: Option<u64>,
+
+    /// Minimum mutation score (0-100). Below it the run exits with code 2.
+    /// The CLI `--threshold` overrides it.
+    #[serde(default)]
+    pub threshold: Option<f64>,
+}
+
+/// A threshold must be a number from 0 to 100.
+pub fn validate_threshold(v: f64) -> Result<(), String> {
+    if (0.0..=100.0).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("threshold must be between 0 and 100, got {v}"))
+    }
 }
 
 /// min(4, available_parallelism / 2), at least 1.
@@ -55,6 +69,7 @@ impl Default for GeneralConfig {
             test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
             build_threads: default_build_threads(),
             seed: None,
+            threshold: None,
             operators: vec![
                 ArithmeticReplacementOperator,
                 UnaryRemovalOperator,
@@ -146,6 +161,16 @@ impl MutantKrakenConfig {
             config.general.operators = GeneralConfig::default().operators;
         }
 
+        if let Some(t) = config.general.threshold {
+            validate_threshold(t).map_err(|e| {
+                MutantKrakenError::Error(format!(
+                    "Invalid general.threshold in {}: {}",
+                    file_path.display(),
+                    e
+                ))
+            })?;
+        }
+
         Ok(config)
     }
 }
@@ -225,6 +250,23 @@ mod tests {
     }
 
     #[test]
+    fn test_threshold_config() {
+        assert_eq!(GeneralConfig::default().threshold, None);
+        let c: MutantKrakenConfig =
+            serde_json::from_str(r#"{ "general": { "threshold": 80 } }"#).unwrap();
+        assert_eq!(c.general.threshold, Some(80.0));
+        let dir = temp_dir().join("bad_threshold_config");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("mutantkraken.config.json"),
+            r#"{ "general": { "threshold": 150 } }"#,
+        )
+        .unwrap();
+        let err = MutantKrakenConfig::load_config(&dir).unwrap_err();
+        assert!(err.to_string().contains("general.threshold"));
+    }
+
+    #[test]
     fn test_default_ignore_config() {
         let default_ignore = IgnoreConfig::default();
         assert_eq!(default_ignore.ignore_files.len(), 1);
@@ -294,6 +336,7 @@ mod tests {
                 test_timeout_secs: DEFAULT_TEST_TIMEOUT_SECS,
                 build_threads: 3,
                 seed: Some(5),
+                threshold: Some(75.0),
                 operators: vec![
                     MutationOperators::UnaryRemovalOperator,
                     MutationOperators::AssignmentReplacementOperator,
