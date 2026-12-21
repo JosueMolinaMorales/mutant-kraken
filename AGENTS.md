@@ -105,6 +105,7 @@ These were fixed on purpose. Keep them and their tests:
 | `general.operators` | Operators to run. Empty means all. |
 | `general.build_threads` | Parallel Gradle builds. Default min(4, cores/2), at least 1. |
 | `general.seed` | Seed for random choices. `--seed` overrides it. Unset means a random seed, printed at the start. |
+| `general.threshold` | Optional minimum mutation score, 0 to 100. Below it the run exits with code 2 after writing the reports. The CLI `--threshold` wins. Skipped when the score is n/a. |
 | `ignore.ignore_files` | Regexes matched against the file name. |
 | `ignore.ignore_directories` | Directory names to skip, below the project root. |
 | `ignore.ignore_paths` | Regexes matched against the path. |

@@ -6,7 +6,7 @@ use tracing_appender::non_blocking::WorkerGuard;
 use crate::{
     config::MutantKrakenConfig,
     error::{self, MutantKrakenError},
-    mutation_tool::MutationToolBuilder,
+    mutation_tool::{check_threshold, MutationToolBuilder, ThresholdVerdict},
 };
 
 #[derive(Subcommand, Debug, Clone)]
@@ -38,7 +38,7 @@ pub struct Cli {
     pub command: Commands,
 }
 
-#[derive(Args, Debug, Clone, PartialEq, Eq)]
+#[derive(Args, Debug, Clone, PartialEq)]
 pub struct MutationCommandConfig {
     /// The path to the files to be mutated
     /// Error will be thrown if the path is not a directory
@@ -49,6 +49,19 @@ pub struct MutationCommandConfig {
     /// config file. If neither is set, a random seed is picked and printed.
     #[clap(long)]
     pub seed: Option<u64>,
+    /// Minimum mutation score (0-100). If the score ends up lower, the report is still written
+    /// and the exit code is 2. Overrides `general.threshold` in the config file.
+    #[clap(long, value_parser = parse_threshold)]
+    pub threshold: Option<f64>,
+}
+
+/// Exit code when the mutation score is below the threshold.
+pub const EXIT_BELOW_THRESHOLD: i32 = 2;
+
+fn parse_threshold(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("`{s}` is not a number"))?;
+    crate::config::validate_threshold(v)?;
+    Ok(v)
 }
 
 #[derive(Args, Debug, Clone)]
@@ -66,13 +79,15 @@ impl Default for MutationCommandConfig {
                 .display()
                 .to_string(),
             seed: None,
+            threshold: None,
         }
     }
 }
 
-pub fn run_with_timeout<F>(mut f: F, timeout: Duration) -> error::Result<()>
+pub fn run_with_timeout<T, F>(mut f: F, timeout: Duration) -> error::Result<T>
 where
-    F: FnMut() -> error::Result<()> + Send + 'static,
+    T: Send + 'static,
+    F: FnMut() -> error::Result<T> + Send + 'static,
 {
     // Create a channel to send a message when the function is done
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -106,6 +121,7 @@ pub fn run_cli() {
                     .exit(),
             };
             _guard = setup_logging(&config.logging.log_level, mutate_config.path.clone());
+            let threshold = mutate_config.threshold.or(config.general.threshold);
             let mut tool = mutate_tool_builder
                 .set_mutate_config(mutate_config)
                 .set_general_config(config)
@@ -117,24 +133,31 @@ pub fn run_cli() {
                 }
                 None => tool.mutate(),
             };
-            if let Err(e) = res {
-                let error_msg = match e {
-                    error::MutantKrakenError::FileReadingError(msg) => msg,
-                    error::MutantKrakenError::MutationGenerationError => {
-                        "Error Generating Mutations".into()
-                    }
-                    error::MutantKrakenError::MutationGatheringError => {
-                        "Error Gathering Mutations".into()
-                    }
-                    error::MutantKrakenError::MutationBuildTestError => {
-                        "Error Building and Testing Mutations".into()
-                    }
-                    error::MutantKrakenError::ConversionError => "Error Converting".into(),
-                    error::MutantKrakenError::Error(msg) => msg,
-                };
-                Cli::command()
-                    .error(clap::error::ErrorKind::Io, error_msg)
-                    .exit();
+            let score = match res {
+                Ok(score) => score,
+                Err(e) => {
+                    let error_msg = match e {
+                        error::MutantKrakenError::FileReadingError(msg) => msg,
+                        error::MutantKrakenError::MutationGenerationError => {
+                            "Error Generating Mutations".into()
+                        }
+                        error::MutantKrakenError::MutationGatheringError => {
+                            "Error Gathering Mutations".into()
+                        }
+                        error::MutantKrakenError::MutationBuildTestError => {
+                            "Error Building and Testing Mutations".into()
+                        }
+                        error::MutantKrakenError::ConversionError => "Error Converting".into(),
+                        error::MutantKrakenError::Error(msg) => msg,
+                    };
+                    Cli::command()
+                        .error(clap::error::ErrorKind::Io, error_msg)
+                        .exit();
+                }
+            };
+            if check_threshold(score, threshold) == ThresholdVerdict::Fail {
+                drop(_guard); // flush the log file, process::exit skips destructors
+                std::process::exit(EXIT_BELOW_THRESHOLD);
             }
         }
         Commands::Config(config) => {
@@ -202,5 +225,25 @@ mod tests {
     #[test]
     fn verify_cli_parse() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn threshold_flag_parses_and_validates() {
+        let ok = Cli::try_parse_from(["mutant-kraken", "mutate", "--threshold", "80.5"]).unwrap();
+        let Commands::Mutate(m) = ok.command else {
+            panic!("expected mutate")
+        };
+        assert_eq!(m.threshold, Some(80.5));
+        let none = Cli::try_parse_from(["mutant-kraken", "mutate"]).unwrap();
+        let Commands::Mutate(m) = none.command else {
+            panic!("expected mutate")
+        };
+        assert_eq!(m.threshold, None);
+        for bad in ["101", "-1", "abc", "NaN"] {
+            assert!(
+                Cli::try_parse_from(["mutant-kraken", "mutate", "--threshold", bad]).is_err(),
+                "{bad} should be rejected"
+            );
+        }
     }
 }
