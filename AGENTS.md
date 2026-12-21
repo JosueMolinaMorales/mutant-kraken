@@ -92,7 +92,7 @@ These were fixed on purpose. Keep them and their tests:
 - `src/test` and other test source sets are not mutated by default.
 - Runs are repeatable: every random choice uses a `StdRng` seeded from the run seed (`--seed` or `general.seed`), the relative path, the byte range and the operator. Never use `thread_rng` in mutation code. The seed used is always printed and reported.
 - Mutant ids are stable: the first 12 hex chars of FNV-1a 64 over relative path, byte range, operator and replacement. Don't switch to `DefaultHasher` (not stable across Rust versions) or to random UUIDs.
-- `find_mutation` sorts replacement choices and drops duplicate mutants (a node seen twice), so `HashSet` order never changes results. Output order across files is still HashMap order: compare runs by id.
+- `find_mutation` sorts replacement choices and drops duplicate mutants (a node seen twice), so `HashSet` order never changes results. Every report lists mutants sorted by file path, start byte, then id (`sort_mutations`), so same-seed runs give the same order.
 - `RestoreGuard` in `tool.rs` puts the original file back on every exit path, panics included. Setup problems (unsupported OS, temp dir, path prefix) return errors, not panics.
 - Each parse task builds its own tree-sitter parser (`new_parser()`). Don't go back to one parser behind a `Mutex`.
 

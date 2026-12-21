@@ -60,6 +60,30 @@ fn test_tool_runs_correctly() {
     assert!(report_path.exists());
 }
 
+/// Same seed, same project: mutations.json must be byte-identical across runs, even though
+/// HashMap order changes per process. (Dry run, so no Gradle. output.csv, report.html and
+/// mutation-report.json use the same sorted list.)
+#[test]
+fn test_same_seed_gives_same_mutations_json() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("edge-cases");
+    copy_dir(Path::new("tests/kotlin-test-projects/edge-cases"), &project);
+    let run = || {
+        Command::cargo_bin("mutant-kraken")
+            .expect("Could not find mutant-kraken binary")
+            .args(["mutate", "--dry-run", "--seed", "7"])
+            .arg(&project)
+            .assert()
+            .success();
+        fs::read(project.join("mutant-kraken-dist/mutations/mutations.json")).unwrap()
+    };
+    let first = run();
+    assert!(!first.is_empty());
+    for _ in 0..4 {
+        assert_eq!(first, run());
+    }
+}
+
 /// Edge cases: same-named files, a test helper, a sealed `when`, an infinite loop,
 /// an inline function and a default argument. Uses the fixture's own config
 /// (3 operators, 30 s per-mutant timeout) to stay fast.

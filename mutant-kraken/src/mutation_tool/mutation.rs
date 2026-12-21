@@ -152,6 +152,15 @@ impl Display for Mutation {
 pub struct FileMutations {
     pub mutations: Vec<Mutation>,
 }
+
+/// Puts mutants in one fixed order: file path, start byte, then id. Every report uses it,
+/// so two runs with the same seed list the same mutants in the same order.
+pub fn sort_mutations(mutations: &mut [Mutation]) {
+    mutations.sort_by(|a, b| {
+        (&a.file_name, a.start_byte, &a.id).cmp(&(&b.file_name, b.start_byte, &b.id))
+    });
+}
+
 /// Mutation score in percent: `detected / (detected + survived) * 100`.
 /// `detected` counts Killed and Timeout. BuildFailed, Failed and InProgress
 /// are not scorable. Returns `None` when nothing is scorable.
@@ -210,6 +219,39 @@ pub fn check_threshold(score: Option<f32>, threshold: Option<f64>) -> ThresholdV
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sort_mutations_ignores_input_order() {
+        let mk = |file: &str, start: usize, new_op: &str| {
+            Mutation::new(
+                start,
+                start + 1,
+                new_op.into(),
+                "+".into(),
+                1,
+                MutationOperators::ArithmeticReplacementOperator,
+                file.into(),
+            )
+        };
+        let sorted = vec![
+            mk("a/A.kt", 3, "-"),
+            mk("a/A.kt", 9, "-"),
+            mk("a/A.kt", 9, "*"),
+            mk("b/B.kt", 1, "-"),
+        ];
+        let ids = |v: &[Mutation]| v.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let mut expected = sorted.clone();
+        sort_mutations(&mut expected);
+        // Same start byte: the id breaks the tie.
+        assert!(expected[1].id < expected[2].id);
+        for rot in 0..sorted.len() {
+            let mut shuffled = sorted.clone();
+            shuffled.reverse();
+            shuffled.rotate_left(rot);
+            sort_mutations(&mut shuffled);
+            assert_eq!(ids(&shuffled), ids(&expected));
+        }
+    }
 
     #[test]
     fn threshold_decisions() {

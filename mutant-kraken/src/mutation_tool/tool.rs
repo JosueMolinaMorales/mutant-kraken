@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
@@ -15,7 +15,9 @@ use crate::cli::MutationCommandConfig;
 use crate::config::MutantKrakenConfig;
 use crate::error::{self, MutantKrakenError, Result};
 use crate::mutation_tool::{
-    mutation::{format_score, mutation_score, FileMutations, Mutation, MutationResult},
+    mutation::{
+        format_score, mutation_score, sort_mutations, FileMutations, Mutation, MutationResult,
+    },
     MutationOperators,
 };
 use crate::{gradle, html_gen, stryker};
@@ -219,7 +221,9 @@ impl MutationTool {
         self.generate_mutations_per_file(&file_mutations)?;
         // Phase 4: Build and test
         println!("[4/6] 🏗 Building and testing...");
-        let mutations = self.build_and_test(&file_mutations)?;
+        let mut mutations = self.build_and_test(&file_mutations)?;
+        // Parallel runs finish in any order. Sort once so every report lists the same order.
+        sort_mutations(&mut mutations);
         // Phase 5: Report results
         println!("[5/6] 📊 Reporting results...");
         self.report_results(&mutations)?;
@@ -246,11 +250,20 @@ impl MutationTool {
 
     /// Store All Mutations into a json filed name mutations.json within mutant-kraken-dist/mutations directory
     fn store_mutations(&self, file_mutations: &HashMap<String, FileMutations>) -> Result<()> {
+        // HashMap order is random; write files by path and mutants in the shared order.
+        let sorted: BTreeMap<&String, FileMutations> = file_mutations
+            .iter()
+            .map(|(k, fm)| {
+                let mut fm = fm.clone();
+                sort_mutations(&mut fm.mutations);
+                (k, fm)
+            })
+            .collect();
         std::fs::write(
             Path::new(self.output_directory.as_str())
                 .join("mutations")
                 .join("mutations.json"),
-            serde_json::to_string_pretty(file_mutations)
+            serde_json::to_string_pretty(&sorted)
                 .map_err(|_| error::MutantKrakenError::ConversionError)?,
         )
         .map_err(|e| error::MutantKrakenError::Error(e.to_string()))?;
