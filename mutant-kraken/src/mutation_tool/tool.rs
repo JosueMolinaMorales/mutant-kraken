@@ -22,6 +22,43 @@ use crate::{gradle, html_gen, stryker};
 
 use super::MutationToolBuilder;
 
+/// What `--dry-run` found: nothing was built or tested.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunSummary {
+    pub files: usize,
+    pub mutants: usize,
+    /// Mutant count per operator, sorted by operator name.
+    pub per_operator: std::collections::BTreeMap<String, usize>,
+    pub seed: u64,
+}
+
+impl DryRunSummary {
+    pub fn new(file_mutations: &HashMap<String, FileMutations>, seed: u64) -> Self {
+        let mut per_operator = std::collections::BTreeMap::new();
+        let mut mutants = 0;
+        for m in file_mutations.values().flat_map(|fm| &fm.mutations) {
+            *per_operator.entry(m.mutation_type.to_string()).or_insert(0) += 1;
+            mutants += 1;
+        }
+        Self {
+            files: file_mutations.len(),
+            mutants,
+            per_operator,
+            seed,
+        }
+    }
+
+    fn print(&self) {
+        println!("Dry run: no Gradle, no build, no tests.");
+        println!("Files: {}", self.files);
+        println!("Mutants: {}", self.mutants);
+        for (op, n) in &self.per_operator {
+            println!("  {op}: {n}");
+        }
+        println!("Seed: {}", self.seed);
+    }
+}
+
 pub struct MutationTool {
     pub mutate_config: MutationCommandConfig,
     pub mutation_operators: Arc<Vec<MutationOperators>>,
@@ -76,9 +113,9 @@ impl MutationTool {
         }
 
         // Create directories
-        // If the Backups directory exists, delete it
+        // If the Backups directory exists, delete it (a dry run leaves backups alone)
         let backup_dir = Path::new(&output_directory).join("backups");
-        if backup_dir.exists() {
+        if !mutate_config.dry_run && backup_dir.exists() {
             std::fs::remove_dir_all(&backup_dir).expect("Could not delete backup directory");
         }
         // If the mutations directory exists, delete it
@@ -89,7 +126,7 @@ impl MutationTool {
         if !mutation_dir.exists() {
             fs::create_dir_all(&mutation_dir)?;
         }
-        if !backup_dir.exists() {
+        if !mutate_config.dry_run && !backup_dir.exists() {
             fs::create_dir(&backup_dir)?;
         }
 
@@ -162,6 +199,21 @@ impl MutationTool {
         let file_mutations = self.gather_mutations_per_file(&mut existing_files)?;
         // Store all mutations in a json file
         self.store_mutations(&file_mutations)?;
+        if self.mutate_config.dry_run {
+            // Same files, same seed, same ids as a real run. Stop before any Gradle work.
+            self.generate_mutations_per_file(&file_mutations)?;
+            let summary = DryRunSummary::new(&file_mutations, self.seed);
+            summary.print();
+            if self
+                .mutate_config
+                .threshold
+                .or(self.mutantkraken_config.general.threshold)
+                .is_some()
+            {
+                println!("Dry run: threshold is skipped.");
+            }
+            return Ok(None);
+        }
         // Phase 3: Generate mutations per file
         println!("[3/6] 🔨 Generating mutations...");
         self.generate_mutations_per_file(&file_mutations)?;
@@ -1068,6 +1120,81 @@ mod tests {
         remove_directory(id);
     }
 
+    fn dry_run_tool(root: &Path, out: &Path, dry_run: bool) -> MutationTool {
+        MutationTool::new(
+            MutationCommandConfig {
+                path: root.to_string_lossy().to_string(),
+                seed: Some(7),
+                threshold: Some(90.0),
+                dry_run,
+            },
+            MutantKrakenConfig::default(),
+            out.to_string_lossy().to_string(),
+            vec![
+                MutationOperators::ArithmeticReplacementOperator,
+                MutationOperators::LogicalReplacementOperator,
+            ],
+            false,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn dry_run_lists_mutants_without_gradle_and_ids_match_a_real_run() {
+        // No gradlew anywhere: a real run would fail at the Gradle pre-flight.
+        let root = scratch("dry_run");
+        fs::write(
+            root.join("A.kt"),
+            "fun f(a: Int, b: Int, c: Boolean) = if (c && a > 1) a + b else a - b\n",
+        )
+        .unwrap();
+        let out = root.join("mutant-kraken-dist");
+        fs::create_dir_all(&out).unwrap();
+
+        let mut dry = dry_run_tool(&root, &out, true);
+        assert_eq!(dry.mutate().unwrap(), None);
+        assert!(out.join("mutations/mutations.json").exists());
+        assert!(!out.join("backups").exists());
+        assert!(!out.join("temp").exists());
+        for f in ["output.csv", "report.html", "mutation-report.json"] {
+            assert!(!out.join(f).exists(), "{f} must not be written");
+        }
+
+        // The gather step of a normal run, same seed, gives the same ids.
+        let out2 = root.join("dist2");
+        fs::create_dir_all(&out2).unwrap();
+        let mut real = dry_run_tool(&root, &out2, false);
+        let mut files = real.get_files_from_project().unwrap();
+        let gathered = real.gather_mutations_per_file(&mut files).unwrap();
+        let mut real_ids: Vec<_> = gathered
+            .values()
+            .flat_map(|fm| fm.mutations.iter().map(|m| m.id.clone()))
+            .collect();
+        real_ids.sort();
+
+        let json: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(out.join("mutations/mutations.json")).unwrap(),
+        )
+        .unwrap();
+        let mut dry_ids: Vec<String> = json
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|v| v["mutations"].as_array().unwrap())
+            .map(|m| m["id"].as_str().unwrap().to_string())
+            .collect();
+        dry_ids.sort();
+        assert!(!dry_ids.is_empty());
+        assert_eq!(dry_ids, real_ids);
+        // One mutant file per mutant
+        let n = fs::read_dir(out.join("mutations")).unwrap().count();
+        assert_eq!(n, dry_ids.len() + 1); // + mutations.json
+        let summary = DryRunSummary::new(&gathered, 7);
+        assert_eq!(summary.files, 1);
+        assert_eq!(summary.mutants, dry_ids.len());
+        assert_eq!(summary.per_operator.values().sum::<usize>(), dry_ids.len());
+    }
+
     fn remove_directory(mutation_test_id: Uuid) {
         fs::remove_dir_all(format!("./{}", mutation_test_id)).unwrap()
     }
@@ -1082,6 +1209,7 @@ mod tests {
                 path: format!("./{}", mutation_test_id),
                 seed: None,
                 threshold: None,
+                dry_run: false,
             },
             MutantKrakenConfig::default(),
             output_directory,
