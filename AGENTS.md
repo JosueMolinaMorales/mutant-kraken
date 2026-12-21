@@ -88,6 +88,11 @@ These were fixed on purpose. Keep them and their tests:
 - The score treats timeouts as detected, and shows n/a when there is nothing to score.
 - A non-`.kt` mutant path is Failed (a tool error), not BuildFailed.
 - `src/test` and other test source sets are not mutated by default.
+- Runs are repeatable: every random choice uses a `StdRng` seeded from the run seed (`--seed` or `general.seed`), the relative path, the byte range and the operator. Never use `thread_rng` in mutation code. The seed used is always printed and reported.
+- Mutant ids are stable: the first 12 hex chars of FNV-1a 64 over relative path, byte range, operator and replacement. Don't switch to `DefaultHasher` (not stable across Rust versions) or to random UUIDs.
+- `find_mutation` sorts replacement choices and drops duplicate mutants (a node seen twice), so `HashSet` order never changes results. Output order across files is still HashMap order: compare runs by id.
+- `RestoreGuard` in `tool.rs` puts the original file back on every exit path, panics included. Setup problems (unsupported OS, temp dir, path prefix) return errors, not panics.
+- Each parse task builds its own tree-sitter parser (`new_parser()`). Don't go back to one parser behind a `Mutex`.
 
 ## Config keys
 
@@ -99,6 +104,7 @@ These were fixed on purpose. Keep them and their tests:
 | `general.test_timeout_secs` | Per-mutant test timeout. |
 | `general.operators` | Operators to run. Empty means all. |
 | `general.build_threads` | Parallel Gradle builds. Default min(4, cores/2), at least 1. |
+| `general.seed` | Seed for random choices. `--seed` overrides it. Unset means a random seed, printed at the start. |
 | `ignore.ignore_files` | Regexes matched against the file name. |
 | `ignore.ignore_directories` | Directory names to skip, below the project root. |
 | `ignore.ignore_paths` | Regexes matched against the path. |
