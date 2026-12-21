@@ -66,6 +66,10 @@ pub struct Mutation {
     /// The result of the mutation.
     #[table(title = "Result")]
     pub result: MutationResult,
+    /// Names of the tests that failed against this mutant. Only set when it was Killed.
+    #[table(skip)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub killed_by: Vec<String>,
 }
 
 impl Mutation {
@@ -88,6 +92,7 @@ impl Mutation {
             mutation_type,
             id,
             result: MutationResult::default(),
+            killed_by: Vec::new(),
             file_name,
         }
     }
