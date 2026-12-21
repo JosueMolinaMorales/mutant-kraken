@@ -308,7 +308,7 @@ fn build_gradle_command(config_path: &PathBuf, command: GradleCommand) -> Result
     } else if cfg!(windows) {
         Command::new("cmd")
     } else {
-        panic!("Unsupported OS");
+        return Err(MutantKrakenError::Error("Unsupported OS".into()));
     };
     spawn_in_group(cmd.args(gradle_args(&command)).current_dir(config_path))
         .map_err(|e| MutantKrakenError::Error(format!("Failed to run gradle command: {}", e)))
