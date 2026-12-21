@@ -87,6 +87,9 @@ pub fn build_html_page(data: &Vec<Mutation>, path: &Path, seed: u64) {
         ));
     }
 
+    // HashMap order is random; list files by path.
+    file_stats.sort_by(|a, b| a.0.cmp(b.0));
+
     let report = format!(
         "{}",
         html! {
