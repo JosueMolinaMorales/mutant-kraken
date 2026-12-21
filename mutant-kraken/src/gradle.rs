@@ -20,11 +20,11 @@ pub enum GradleCommand<'a> {
     Test(Option<&'a str>),
 }
 
-impl<'a> ToString for GradleCommand<'a> {
-    fn to_string(&self) -> String {
+impl<'a> std::fmt::Display for GradleCommand<'a> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
-            GradleCommand::Assemble => "assemble".to_string(),
-            GradleCommand::Test(_) => "test".to_string(),
+            GradleCommand::Assemble => f.write_str("assemble"),
+            GradleCommand::Test(_) => f.write_str("test"),
         }
     }
 }

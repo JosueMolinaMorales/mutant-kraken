@@ -28,12 +28,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo fmt
         run: cargo fmt --all -- --check
-      - name: cargo clippy (warnings allowed for now)
-        run: cargo clippy --workspace --all-targets 2>&1 | tee clippy.log
-      - name: Clippy warning count
-        run: |
-          count=$(grep -c '^warning' clippy.log || true)
-          echo "clippy warnings: $count" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo build
         run: cargo build --workspace
       - name: cargo test (unit tests)

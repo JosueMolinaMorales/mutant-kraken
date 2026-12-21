@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn test_default_output_config() {
         let default_output = OutputConfig::default();
-        assert_eq!(default_output.display_end_table, false);
+        assert!(!default_output.display_end_table);
     }
 
     #[test]
@@ -336,7 +336,7 @@ mod tests {
         assert_eq!(config.ignore.ignore_files.len(), 1);
         assert_eq!(config.ignore.ignore_directories.len(), 6);
         assert_eq!(config.threading.max_threads, 30);
-        assert_eq!(config.output.display_end_table, false);
+        assert!(!config.output.display_end_table);
         assert_eq!(config.logging.log_level, "info");
     }
 
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(config.ignore.ignore_files, vec!["file1", "file2"]);
         assert_eq!(config.ignore.ignore_directories, vec!["dir1", "dir2"]);
         assert_eq!(config.threading.max_threads, 42);
-        assert_eq!(config.output.display_end_table, true);
+        assert!(config.output.display_end_table);
         assert_eq!(config.logging.log_level, "debug");
     }
 
