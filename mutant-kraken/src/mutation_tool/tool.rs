@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 use std::{
     collections::HashMap,
-    ffi::OsStr,
     fs,
     io::BufRead,
     path::{Component, Path, PathBuf},
@@ -637,8 +636,22 @@ impl MutationTool {
                 continue;
             }
 
-            // Recursively process subdirectories
+            // Recursively process subdirectories, except ignored ones. Only the
+            // names below the project root are checked, never the root's own parents.
             if path.is_dir() {
+                if path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| {
+                        self.mutantkraken_config
+                            .ignore
+                            .ignore_directories
+                            .iter()
+                            .any(|d| d == n)
+                    })
+                {
+                    continue;
+                }
                 self.get_files_from_directory(
                     path.to_str()
                         .ok_or(MutantKrakenError::MutationGatheringError)?
@@ -650,18 +663,6 @@ impl MutationTool {
 
             // Skip files with extensions other than "kt"
             if path.extension() != Some("kt".as_ref()) {
-                continue;
-            }
-
-            // Skip files in ignored directories
-            if path.components().any(|p| {
-                self.mutantkraken_config
-                    .ignore
-                    .ignore_directories
-                    .iter()
-                    .map(|ignore_dirs| Component::Normal(OsStr::new(ignore_dirs)))
-                    .any(|ignore_dir| p == ignore_dir)
-            }) {
                 continue;
             }
 
@@ -873,6 +874,38 @@ mod tests {
         fs::write(file_id, file_contents).unwrap();
 
         (mutation_test_id, output_directory)
+    }
+
+    fn find_kt(root: &Path) -> Vec<String> {
+        let (id, out) = create_temp_directory("fun main() {}");
+        let tool = create_mutator_with_specific_operators(id, out, vec![]);
+        let mut files = vec![];
+        tool.get_files_from_directory(root.to_string_lossy().to_string(), &mut files)
+            .unwrap();
+        remove_directory(id);
+        files
+    }
+
+    #[test]
+    fn project_under_ignored_named_parent_is_still_found() {
+        let root = scratch("k7_parent").join("build").join("myapp");
+        fs::create_dir_all(root.join("src/main/kotlin")).unwrap();
+        fs::write(root.join("src/main/kotlin/A.kt"), "fun a() {}").unwrap();
+        let files = find_kt(&root);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0].ends_with("A.kt"));
+    }
+
+    #[test]
+    fn ignored_dir_inside_project_is_still_skipped() {
+        let root = scratch("k7_inner").join("myapp");
+        fs::create_dir_all(root.join("src/main/kotlin")).unwrap();
+        fs::create_dir_all(root.join("build/generated")).unwrap();
+        fs::write(root.join("src/main/kotlin/A.kt"), "fun a() {}").unwrap();
+        fs::write(root.join("build/generated/G.kt"), "fun g() {}").unwrap();
+        let files = find_kt(&root);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0].ends_with("A.kt"));
     }
 
     #[test]
